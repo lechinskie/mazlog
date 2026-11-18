@@ -1,0 +1,209 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazilian]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\title{\textbf{mazlog}\\[4pt]
+\large Sistema Multiagente Leve para Execução e Análise de Logs}
+\author{Trabalho de Sistemas Multiagentes}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Tema}
+
+O \textbf{mazlog} é um sistema multiagente (SMA) leve, escrito em Python e
+executado localmente, que recebe um arquivo de log (por exemplo
+\texttt{auth.log}, log de acesso do Apache ou log de aplicação), analisa seu
+conteúdo e entrega um relatório curto com os eventos suspeitos encontrados,
+a evidência de cada um e uma recomendação de ação.
+
+A ideia é simplificar duas propostas da literatura:
+
+\begin{itemize}
+  \item \textbf{Hmimou et al.\ (IEEE Access, 2025)}~\cite{hmimou2025}: um
+        \emph{despachante} encaminha tarefas a agentes especializados, e o
+        agente de logs combina \emph{filtragem determinística}, \emph{regras
+        de assinatura} e \emph{interpretação contextual}; um sistema central
+        correlaciona os resultados por entidade (IP, usuário) e por tempo.
+  \item \textbf{Le et al.\ (iCMR, 2026)}~\cite{le2026}: um fluxo em camadas
+        (segmentar $\rightarrow$ normalizar $\rightarrow$ analisar
+        $\rightarrow$ \emph{guarda contra alucinação} $\rightarrow$ agregar
+        $\rightarrow$ relatório), em que cada agente faz uma única tarefa.
+\end{itemize}
+
+Do primeiro artigo aproveitamos o despacho e a correlação; do segundo, a
+divisão em papéis pequenos e o agente verificador. Removemos o que torna
+esses sistemas pesados (ELK, Suricata, n8n e LLMs de grande porte via API):
+no mazlog cada agente é um processo Python simples, as regras são expressões
+regulares e o uso de um modelo de linguagem é \emph{opcional} (modelo local
+pequeno apenas para redigir o resumo final).
+
+\section{Workflow base}
+
+A Figura~\ref{fig:workflow} mostra o fluxo. O \emph{Coordenador} recebe o
+log e distribui o trabalho; os dois detectores atuam em paralelo sobre os
+eventos normalizados; o \emph{Verificador} filtra os achados sem evidência;
+o \emph{Relator} correlaciona e produz a saída.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=7mm and 10mm,
+  ag/.style={draw, rounded corners=3pt, fill=blue!8, minimum width=2.7cm,
+             minimum height=1.1cm, align=center, font=\small},
+  io/.style={draw, fill=gray!12, minimum width=2.1cm, minimum height=0.9cm,
+             align=center, font=\small},
+  arr/.style={-{Stealth[length=2.5mm]}, thick},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1pt}
+]
+  \node[io]  (in)   {Arquivo\\de log};
+  \node[ag, right=of in]  (coord) {\textbf{1. Coordenador}\\(despachante)};
+  \node[ag, right=of coord] (norm) {\textbf{2. Normalizador}};
+  \node[ag, above right=4mm and 9mm of norm] (sig) {\textbf{3. Detector de}\\\textbf{Assinaturas}};
+  \node[ag, below right=4mm and 9mm of norm] (anom) {\textbf{4. Detector de}\\\textbf{Anomalias}};
+  \node[ag, below=14mm of anom] (ver) {\textbf{5. Verificador}\\(guarda)};
+  \node[ag, left=of ver] (rel) {\textbf{6. Relator}\\(correlação)};
+  \node[io] at (in |- rel) (out) {Relatório\\(JSON / MD)};
+
+  \draw[arr] (in) -- (coord);
+  \draw[arr] (coord) -- node[lbl, above=3pt]{blocos} (norm);
+  \draw[arr] (norm) |- node[lbl, pos=0.75, above=2pt]{eventos} (sig);
+  \draw[arr] (norm) |- node[lbl, pos=0.75, below=2pt]{eventos} (anom);
+  \draw[arr] (sig.east) -- ++(6mm,0) |- node[lbl, pos=0.25, right]{achados} (ver.east);
+  \draw[arr] (anom) -- node[lbl, right]{achados} (ver);
+  \draw[arr] (ver) -- node[lbl, above=3pt]{válidos} (rel);
+  \draw[arr] (rel) -- (out);
+  \draw[arr, dashed, gray] (ver.south) -- ++(0,-9mm) -| node[lbl, pos=0.25, below=1pt]{linhas originais (conferência)} (coord.south);
+
+  \begin{scope}[on background layer]
+    \node[draw=gray!60, dashed, rounded corners, fit=(sig)(anom), inner sep=3mm,
+          label={[font=\scriptsize, gray]above:paralelo}] {};
+  \end{scope}
+\end{tikzpicture}
+\caption{Fluxo de mensagens entre os agentes do mazlog.}
+\label{fig:workflow}
+\end{figure}
+
+\section{Agentes e papéis}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l L L L@{}}
+\toprule
+\textbf{Agente} & \textbf{Objetivo} & \textbf{Sensores (percebe)} & \textbf{Atuadores (age)} \\
+\midrule
+1. Coordenador & Receber o log, validar e dividir o trabalho &
+  Arquivo de entrada e mensagens de estado dos agentes &
+  Envia blocos de linhas; guarda as linhas originais \\
+2. Normalizador & Transformar texto livre em eventos estruturados &
+  Blocos de linhas brutas &
+  Envia eventos com data ISO~8601, severidade, IP, usuário, mensagem \\
+3. Det.\ de Assinaturas & Achar padrões conhecidos de ataque ou erro &
+  Eventos normalizados &
+  Envia achados com regra, linhas de evidência e confiança \\
+4. Det.\ de Anomalias & Achar picos e comportamentos fora do comum &
+  Eventos agrupados em janelas de tempo &
+  Envia achados estatísticos (contagem, desvio) \\
+5. Verificador & Descartar achados sem evidência real &
+  Achados + linhas originais &
+  Aprova, corrige confiança ou rejeita cada achado \\
+6. Relator & Correlacionar achados e explicar o incidente &
+  Achados aprovados &
+  Gera o relatório final com resumo e recomendações \\
+\bottomrule
+\end{tabularx}
+\caption{Resumo dos agentes do mazlog.}
+\label{tab:agentes}
+\end{table}
+
+\subsection*{1. Agente Coordenador (despachante)}
+Ponto de entrada do sistema, equivalente ao \emph{Task Dispatcher}
+de~\cite{hmimou2025} e ao \emph{Log Segmenter} de~\cite{le2026}. Verifica se o
+arquivo existe e é texto, identifica o tipo de log (autenticação, web ou
+aplicação) e o divide em blocos de linhas para processamento. Mantém uma
+cópia das linhas originais, usada depois pelo Verificador, e acompanha o
+término de cada etapa.
+
+\subsection*{2. Agente Normalizador}
+Usa expressões regulares para converter cada linha em um evento com campos
+fixos: \texttt{timestamp} (ISO~8601), \texttt{severidade}
+(\{INFO, WARN, ERROR, CRITICAL\}), \texttt{origem} (IP/host),
+\texttt{usuário}, \texttt{mensagem} e \texttt{linha} (número da linha
+original). Descarta linhas de ruído. Corresponde aos \emph{formatters}
+de~\cite{le2026} e à etapa de normalização (ELK) de~\cite{hmimou2025}.
+
+\subsection*{3. Agente Detector de Assinaturas}
+Aplica um conjunto pequeno de regras conhecidas, substituindo o Suricata
+de~\cite{hmimou2025}. Exemplos: várias falhas de login SSH do mesmo IP
+(força bruta), \texttt{sudo} bem-sucedido logo após falhas (escalada de
+privilégio), muitas respostas HTTP 404 seguidas (varredura), e
+\emph{stack traces} ou erros críticos em logs de aplicação. Cada achado
+leva as linhas exatas que o geraram.
+
+\subsection*{4. Agente Detector de Anomalias}
+Complementa as regras com estatística simples: conta eventos por origem e
+por janela de tempo e marca valores muito acima da média (por exemplo,
+\emph{z-score} alto). Serve para pegar comportamentos que não estão em
+nenhuma regra. Trabalha em paralelo com o Detector de Assinaturas.
+
+\subsection*{5. Agente Verificador (guarda)}
+Inspirado no \emph{Hallucination Guard} de~\cite{le2026}. Para cada achado,
+confere se as linhas citadas como evidência existem \emph{literalmente} no
+log original, se a severidade é coerente com a evidência e se a confiança
+não passa de um limite definido por tipo de achado. Achados sem evidência
+são rejeitados; achados válidos mas com confiança exagerada têm a
+confiança reduzida.
+
+\subsection*{6. Agente Relator (correlação e relatório)}
+Equivalente ao \emph{Contextual Recommendation System}
+de~\cite{hmimou2025} e aos agentes \emph{Aggregator} e \emph{Reporting}
+de~\cite{le2026}. Agrupa achados que compartilham a mesma origem (IP,
+usuário) e estão próximos no tempo, formando um incidente. Gera o
+relatório com: resumo, lista de incidentes, evidências e ação recomendada.
+Opcionalmente, um modelo de linguagem local pequeno pode redigir o resumo
+em texto corrido, sempre a partir dos achados já verificados.
+
+\section{Comunicação}
+Os agentes trocam mensagens assíncronas no estilo FIPA-ACL, com
+\emph{performativas} simples: \texttt{REQUEST} (Coordenador pede trabalho),
+\texttt{INFORM} (agente entrega resultado) e \texttt{FAILURE} (erro no
+processamento). Cada mensagem contém remetente, destinatário, performativa
+e um conteúdo em JSON. A implementação será feita em Python, com filas de
+mensagens entre os agentes, sem dependência de serviços externos.
+
+\begin{thebibliography}{9}
+\bibitem{hmimou2025}
+Y.~Hmimou, M.~Tabaa, A.~Khiat e Z.~Hidila.
+\newblock A Multi-Agent System for Cybersecurity Threat Detection and
+Correlation Using Large Language Models.
+\newblock \emph{IEEE Access}, v.~13, p.~150199--150215, 2025.
+\newblock doi: 10.1109/ACCESS.2025.3602681.
+
+\bibitem{le2026}
+N.-S.~Le, H.-H.~Mac~Nguyen e N.~H.~Tran.
+\newblock An Agentic Multi-Agent Framework for System Log Anomaly Detection.
+\newblock In: \emph{14th International Conference on Multidisciplinary
+Research (iCMR)}, 2026.
+
+\bibitem{wooldridge2009}
+M.~Wooldridge.
+\newblock \emph{An Introduction to MultiAgent Systems}. 2.~ed. Wiley, 2009.
+\end{thebibliography}
+
+\end{document}
