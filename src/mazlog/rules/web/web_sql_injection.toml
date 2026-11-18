@@ -7,6 +7,7 @@ tags = ["attack.initial_access", "attack.t1190"]
 references = [
     "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
     "Hmimou et al., IEEE Access 13 (2025), doi:10.1109/ACCESS.2025.3602681, Fig. 4",
+    "https://attack.mitre.org/techniques/T1190/",
 ]
 logsource = "web"
 falsepositives = ["Search queries or documentation pages that quote SQL", "Authorized penetration tests"]

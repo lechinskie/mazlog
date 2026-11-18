@@ -199,7 +199,8 @@ def test_worker_processes_pass_on_only_the_events_rules_use(tmp_path, monkeypatc
     log.write_text("\n".join(lines) + "\n")
     monkeypatch.setattr(normalizer, "SMALL_LOG_LINES", 0)
     seen = []
-    report = analyze_sync(log, cfg={"normalizer": {"workers": 2}, "anomaly": {"enabled": False}},
+    report = analyze_sync(log, cfg={"normalizer": {"workers": 2}, "rules": {"any_rate_spike": {"enabled": False},
+                                                                       "any_source_outlier": {"enabled": False}}},
                           extra_findings=lambda events: seen.extend(events) or [])
     (finding,) = [f for inc in report["incidents"] for f in inc["findings"]]
     assert finding["rule"] == "web_sensitive_file" and finding["evidence"] == [{"line": 151, "text": lines[150]}]

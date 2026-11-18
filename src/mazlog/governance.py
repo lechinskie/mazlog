@@ -59,6 +59,11 @@ MITRE = {
 }
 
 
+def technique_url(technique: str) -> str:
+    """The ATT&CK page of a technique: T1110.001 -> https://attack.mitre.org/techniques/T1110/001/."""
+    return f"https://attack.mitre.org/techniques/{technique.replace('.', '/')}/"
+
+
 def propose_confidence(tier: str, evidence_count: int, strength: float = 0.0) -> int:
     """The confidence a detector proposes; the Verifier enforces the caps afterwards."""
     n = max(1, evidence_count)

@@ -6,12 +6,16 @@ import asyncio
 import os
 import time
 import uuid
+from datetime import datetime
 from typing import Any
 
 from . import config as config_mod
 from .agents import (AGENT_ORDER, AnomalyDetector, Coordinator, Normalizer, Relator, SignatureDetector,
                      Verifier, validate_input)
 from .bus import Bus, Observer
+from .report import to_json
+from .source import LogSource
+from .timewindow import restrict
 
 AGENT_INFO = {
     "coordinator": {"title": "1. Coordinator", "role": "Validates input, detects log type, splits into blocks, "
@@ -31,8 +35,12 @@ AGENT_INFO = {
 
 async def analyze(data: bytes | str | os.PathLike, filename: str | None = None, cfg: dict | None = None,
                   observer: Observer | None = None, delay_ms: int = 0,
-                  timeout: float = 600, extra_findings=None) -> dict[str, Any]:
-    """Run one analysis.
+                  timeout: float = 600, extra_findings=None, time_from: datetime | None = None,
+                  time_to: datetime | None = None) -> dict[str, Any]:
+    """Run one analysis and return the report as the agents built it.
+
+    The returned report also holds what only mazlog itself needs (epoch times, per-stage counters, the
+    settings and the message trace); report.to_json() gives the report that is written to a file.
 
     data            the log: the path of a file (a pathlib.Path), or its content as bytes or str. A file is
                     read piece by piece, so it may be larger than memory
@@ -42,11 +50,25 @@ async def analyze(data: bytes | str | os.PathLike, filename: str | None = None, 
     extra_findings  callable(events) -> findings appended to the Signature agent's output, where events
                     holds the first event of the log as a dict; lets tests and demos feed deliberately
                     wrong findings to the Verifier
+    time_from, time_to  analyze only the events inside this window; see timewindow.py
     """
     cfg = config_mod.validate(cfg or {})
     if filename is None:
         filename = "input.log" if isinstance(data, (bytes, str)) else os.path.basename(data)
     source = await asyncio.to_thread(validate_input, data, filename, cfg)
+    windowed = bool(time_from or time_to)
+    if windowed:
+        source = await asyncio.to_thread(restrict, source, cfg, time_from, time_to)
+    try:
+        return await _run(source, filename, cfg, observer, delay_ms, timeout, extra_findings, time_from, time_to)
+    finally:
+        source.close()
+        if windowed:
+            source.path.unlink(missing_ok=True)
+
+
+async def _run(source: LogSource, filename: str, cfg: dict, observer: Observer | None, delay_ms: int,
+               timeout: float, extra_findings, time_from: datetime | None, time_to: datetime | None) -> dict[str, Any]:
     run_id = uuid.uuid4().hex[:8]
     bus = Bus(run_id, observer, delay_ms)
     coordinator = Coordinator(bus, cfg)
@@ -72,15 +94,17 @@ async def analyze(data: bytes | str | os.PathLike, filename: str | None = None, 
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        source.close()
     elapsed = time.perf_counter() - t0
     norm = report["run"]["stages"].get("normalizer", {})
-    report["run"].update(run_id=run_id, elapsed_s=round(elapsed, 4), messages=len(bus.trace),
+    report["run"].update(run_id=run_id, elapsed_s=round(elapsed, 4),
                          start_ts=norm.get("first_ts"), end_ts=norm.get("last_ts"))
-    report["summary"].update(lines=report["run"]["lines"], events=norm.get("events", 0))
+    report["summary"]["events"] = norm.get("events", 0)
+    for key, bound in (("from", time_from), ("to", time_to)):
+        if bound:
+            report["run"][key] = bound.isoformat()
     report["config"] = cfg
     report["trace"] = bus.trace
-    await bus.emit({"type": "report", "report": report})
+    await bus.emit({"type": "report", "report": to_json(report)})
     return report
 
 

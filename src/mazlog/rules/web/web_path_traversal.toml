@@ -4,7 +4,10 @@ status = "stable"
 description = "Directory traversal sequences or system file paths in the request target. Outcome by HTTP status: 2xx = CONFIRMED, blocked = CONTAINED, other = SUSPICIOUS."
 level = "high"
 tags = ["attack.initial_access", "attack.t1190"]
-references = ["Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b"]
+references = [
+    "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
+    "https://attack.mitre.org/techniques/T1190/",
+]
 logsource = "web"
 falsepositives = ["Applications that pass relative paths in a query parameter", "Authorized penetration tests"]
 

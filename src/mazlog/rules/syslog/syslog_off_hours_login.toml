@@ -4,7 +4,10 @@ status = "stable"
 description = "Successful logins outside the business window."
 level = "medium"
 tags = ["attack.initial_access", "attack.t1078"]
-references = ["Hmimou et al., IEEE Access 13 (2025), doi:10.1109/ACCESS.2025.3602681, Fig. 4"]
+references = [
+    "Hmimou et al., IEEE Access 13 (2025), doi:10.1109/ACCESS.2025.3602681, Fig. 4",
+    "https://attack.mitre.org/techniques/T1078/",
+]
 logsource = "syslog"
 falsepositives = ["On-call work, other time zones, scheduled jobs that log in over SSH"]
 

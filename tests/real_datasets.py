@@ -102,7 +102,7 @@ def evaluate(ds: Dataset, base_cfg: dict | None = None) -> dict | None:
     rep = analyze_sync(path, cfg=cfg)
     labels = load_labels(ds)
     rules = Counter(r for i in rep["incidents"] if i["incident_detected"] for r in i["rules"])
-    res = {"name": ds.name, "group": ds.group, "lines": rep["summary"]["lines"], "log_type": rep["run"]["log_type"],
+    res = {"name": ds.name, "group": ds.group, "lines": rep["run"]["lines"], "log_type": rep["run"]["log_type"],
            "seconds": rep["run"]["elapsed_s"], "findings": rep["summary"]["findings_total"],
            "incidents": rep["summary"]["incidents"], "detected": rep["summary"]["incidents_detected"],
            "detected_rules": dict(rules.most_common()), "labeled": labels is not None}

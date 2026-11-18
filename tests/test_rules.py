@@ -9,6 +9,7 @@ import pytest
 
 from mazlog import config as C
 from mazlog import governance as g
+from mazlog import ruletest
 from mazlog.detectors import DETECTORS
 from mazlog.cli import main as cli
 from mazlog.pipeline import analyze_sync
@@ -22,6 +23,7 @@ def test_builtin_rules_are_consistent():
     assert len(RULES) == len(list(RULES_DIR.glob("*/*.toml"))) >= 18
     for rule in RULES.values():
         assert set(rule.techniques) <= set(g.MITRE), rule.id
+        assert {g.technique_url(t) for t in rule.techniques} <= set(rule.references), rule.id
         assert f"rules.{rule.id}.enabled" in C.FIELDS
         for p in DETECTORS[rule.detector].params:
             assert p.type in C.TYPES
@@ -50,7 +52,7 @@ def test_valid_rule_file(tmp_path):
     (lambda s: s.replace('id = "web_scan_404"', 'id = "syslog_scan_404"'), "must start with '<logsource>_'"),
     (lambda s: s.replace('logsource = "web"', 'logsource = "dns"'), "logsource must be one of"),
     (lambda s: s.replace('"attack.t1595.003"', '"T1595.003"'), "tag 'T1595.003'"),
-    (lambda s: re.sub(r"references = .*", 'references = "Le"', s), "'references' must be a list of strings"),
+    (lambda s: re.sub(r"references = \[.*?\]", 'references = "Le"', s, flags=re.S), "'references' must be a list of strings"),
     (lambda s: 'owner = "me"\n' + s, "unknown field(s): owner"),
     (lambda s: s.replace('detector = "http_404_burst"', 'detector = "nope"'), "unknown detector 'nope'"),
     (lambda s: s.replace("window_s = 60\n", ""), "missing: window_s"),
@@ -148,18 +150,10 @@ def test_cli_reads_rules_d_next_to_the_config(rules_d, capsys):
 
 
 # ------------------------------------------------------------------ one fixture directory per rule
-# tests/rules/<rule-id>/<case>.log is analyzed with the "config" of <case>.json; the findings of that rule
-# must equal its "findings". Regenerate with MAZLOG_UPDATE_GOLDEN=1 after reviewing the change.
+# The fixture format is described in mazlog/ruletest.py. Regenerate the expected findings with
+# MAZLOG_UPDATE_GOLDEN=1 after reviewing the change.
 FIXTURES = Path(__file__).parent / "rules"
 CASES = sorted(p.relative_to(FIXTURES).with_suffix("").as_posix() for p in FIXTURES.glob("*/*.log"))
-
-
-def rule_findings(report: dict, rule_id: str) -> list[dict]:
-    findings = sorted((f for inc in report["incidents"] for f in inc["findings"] if f["rule"] == rule_id),
-                      key=lambda f: f["id"])
-    return [{"category": f["category"], "tier": f["tier"], "severity": f["severity"], "confidence": f["confidence"],
-             "mitre": f["mitre"], "entities": f["entities"], "evidence_lines": [e["line"] for e in f["evidence"]]}
-            for f in findings]
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -169,7 +163,7 @@ def test_rule_fixture(case):
     expected = json.loads(expected_path.read_text())
     report = analyze_sync(log.read_bytes(), log.name, expected["config"])
     assert report["summary"]["rejected"] == 0
-    got = rule_findings(report, rule.id)
+    got = ruletest.expected(report, rule.id)
     if os.environ.get("MAZLOG_UPDATE_GOLDEN"):
         expected["findings"] = got
         expected_path.write_text(json.dumps(expected, indent=1) + "\n")

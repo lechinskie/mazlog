@@ -136,7 +136,7 @@ def _enabled(agent: str | None, cfg: dict, rules: dict[str, Rule]) -> list[tuple
     out = []
     for rule in rules.values():
         det, params = DETECTORS[rule.detector], cfg["rules"][rule.id]
-        if params["enabled"] and (cfg["anomaly"]["enabled"] or det.agent != "anomaly") and agent in (None, det.agent):
+        if params["enabled"] and agent in (None, det.agent):
             out.append((rule, det, params))
     return out
 
