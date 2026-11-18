@@ -185,7 +185,7 @@ def _rule_fields(rule: Rule) -> list[Field]:
     """The settings of one rule: `enabled` plus one per detector parameter, defaults from the rule file."""
     det = DETECTORS[rule.detector]
     fields = [Field(f"rules.{rule.id}.enabled", True, "bool", rule.title, rule.description,
-                    source="; ".join(rule.references))]
+                    source="; ".join(r for r in rule.references if not r.startswith("https://")))]
     for p in det.params:
         f = Field(f"rules.{rule.id}.{p.name}", rule.params[p.name], p.type, p.label, p.description, p.min, p.max)
         try:

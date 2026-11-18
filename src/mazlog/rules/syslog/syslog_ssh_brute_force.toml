@@ -7,6 +7,8 @@ tags = ["attack.credential_access", "attack.t1110.001", "attack.initial_access",
 references = [
     "Hmimou et al., IEEE Access 13 (2025), doi:10.1109/ACCESS.2025.3602681, Fig. 4",
     "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
+    "https://attack.mitre.org/techniques/T1110/001/",
+    "https://attack.mitre.org/techniques/T1078/",
 ]
 logsource = "syslog"
 falsepositives = ["A user or a script retrying a wrong password or key", "Monitoring probes that log in with invalid credentials"]

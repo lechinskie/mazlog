@@ -4,7 +4,10 @@ status = "stable"
 description = "Known scanner tools named in the User-Agent."
 level = "medium"
 tags = ["attack.reconnaissance", "attack.t1595.002"]
-references = ["Le et al., iCMR 2026, arXiv:2611.10612, Fig. 19"]
+references = [
+    "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 19",
+    "https://attack.mitre.org/techniques/T1595/002/",
+]
 logsource = "web"
 falsepositives = ["Authorized vulnerability scans and penetration tests"]
 

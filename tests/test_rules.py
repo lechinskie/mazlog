@@ -22,6 +22,7 @@ def test_builtin_rules_are_consistent():
     assert len(RULES) == len(list(RULES_DIR.glob("*/*.toml"))) >= 18
     for rule in RULES.values():
         assert set(rule.techniques) <= set(g.MITRE), rule.id
+        assert {g.technique_url(t) for t in rule.techniques} <= set(rule.references), rule.id
         assert f"rules.{rule.id}.enabled" in C.FIELDS
         for p in DETECTORS[rule.detector].params:
             assert p.type in C.TYPES
@@ -50,7 +51,7 @@ def test_valid_rule_file(tmp_path):
     (lambda s: s.replace('id = "web_scan_404"', 'id = "syslog_scan_404"'), "must start with '<logsource>_'"),
     (lambda s: s.replace('logsource = "web"', 'logsource = "dns"'), "logsource must be one of"),
     (lambda s: s.replace('"attack.t1595.003"', '"T1595.003"'), "tag 'T1595.003'"),
-    (lambda s: re.sub(r"references = .*", 'references = "Le"', s), "'references' must be a list of strings"),
+    (lambda s: re.sub(r"references = \[.*?\]", 'references = "Le"', s, flags=re.S), "'references' must be a list of strings"),
     (lambda s: 'owner = "me"\n' + s, "unknown field(s): owner"),
     (lambda s: s.replace('detector = "http_404_burst"', 'detector = "nope"'), "unknown detector 'nope'"),
     (lambda s: s.replace("window_s = 60\n", ""), "missing: window_s"),
