@@ -1,3 +1,4 @@
+import asyncio
 import copy
 import json
 
@@ -5,7 +6,8 @@ import pytest
 
 from mazlog import config as C
 from mazlog import governance as g
-from mazlog.agents import InputError, validate_input
+from mazlog.agents import Agent, InputError, validate_input
+from mazlog.bus import REQUEST, Bus
 from mazlog.cli import main as cli
 from mazlog.pipeline import analyze_sync
 from scenarios import evaluate_dir, generate
@@ -183,7 +185,39 @@ def test_message_protocol(samples):
     assert perfs <= {"REQUEST", "INFORM", "FAILURE"} and "FAILURE" not in perfs
     first = rep["trace"][0]
     assert first["sender"] == "coordinator" and first["receiver"] == "verifier"
+    for m in rep["trace"]:
+        assert m["language"] == "json" and m["ontology"] == "mazlog-log-analysis"
+        assert m["conversation_id"] == rep["run"]["run_id"]
+        assert (m["protocol"] == "fipa-request") == bool(m["reply_with"] or m["in_reply_to"])
+    requests = [m for m in rep["trace"] if m["performative"] == "REQUEST"]
+    assert requests and all(m["reply_with"] and m["receiver"] == "normalizer" for m in requests)
+    replies = [m for m in rep["trace"] if m["in_reply_to"]]
+    assert [(m["sender"], m["receiver"], m["in_reply_to"]) for m in replies] == [
+        ("normalizer", "coordinator", requests[-1]["reply_with"])]
     assert set(rep["run"]["stages"]) == {"normalizer", "signatures", "anomaly", "verifier", "relator"}
+
+
+def test_failure_names_the_request_it_answers():
+    async def run():
+        bus = Bus("c1")
+        coordinator = bus.register("coordinator")
+
+        class Broken(Agent):
+            name = "normalizer"
+
+            async def handle(self, msg):
+                raise RuntimeError("boom")
+
+        task = asyncio.create_task(Broken(bus, {}).run())
+        await bus.send("coordinator", "normalizer", REQUEST, {"type": "chunk"}, protocol="fipa-request",
+                       reply_with="chunk-0")
+        reply = await asyncio.wait_for(coordinator.get(), 5)
+        task.cancel()
+        return reply
+
+    reply = asyncio.run(run())
+    assert reply.performative == "FAILURE" and reply.in_reply_to == "chunk-0" and reply.protocol == "fipa-request"
+    assert reply.conversation_id == "c1" and "boom" in reply.content["error"]
 
 
 def test_config_changes_behaviour(samples):

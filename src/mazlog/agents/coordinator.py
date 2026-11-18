@@ -63,8 +63,8 @@ class Coordinator(Agent):
         for i, chunk in enumerate(chunks):
             await self.send(NORMALIZER, REQUEST, {
                 "type": "chunk", "chunk_id": i, "of": len(chunks), "start_line": i * size + 1,
-                "log_type": log_type, "lines": chunk})
-        await self.send(NORMALIZER, REQUEST, {"type": "end", "chunks": len(chunks)})
+                "log_type": log_type, "lines": chunk}, reply_with=f"chunk-{i}")
+        await self.send(NORMALIZER, REQUEST, {"type": "end", "chunks": len(chunks)}, reply_with="end")
         await self.set_state("waiting", f"{len(chunks)} block(s) dispatched")
 
     async def handle(self, msg: Message) -> None:

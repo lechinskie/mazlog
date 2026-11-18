@@ -1,7 +1,14 @@
-"""FIPA-ACL style messages and an asyncio message bus.
+"""FIPA-ACL messages and an asyncio message bus.
 
-Performatives used (FIPA-ACL subset): REQUEST, INFORM, FAILURE.
-Every message is observable, so the UI can draw the conversation live.
+A Message carries the FIPA ACL message parameters mazlog uses (FIPA SC00061G): performative, sender,
+receiver, content, language, ontology, protocol, conversation-id, reply-with and in-reply-to. Names with a
+hyphen are written with an underscore. One analysis is one conversation.
+
+Performatives used: REQUEST, INFORM, FAILURE. The Coordinator's REQUESTs to the Normalizer (the blocks,
+then "end") follow the FIPA Request interaction protocol: each carries reply_with; the Normalizer's closing
+INFORM names the last one in in_reply_to, and a FAILURE names the request that failed. The other messages
+are plain INFORMs outside a protocol.
+Every message is observable, so a UI can draw the conversation live.
 """
 
 from __future__ import annotations
@@ -16,6 +23,9 @@ REQUEST = "REQUEST"
 INFORM = "INFORM"
 FAILURE = "FAILURE"
 PERFORMATIVES = {REQUEST, INFORM, FAILURE}
+LANGUAGE = "json"
+ONTOLOGY = "mazlog-log-analysis"
+FIPA_REQUEST = "fipa-request"
 
 _ids = itertools.count(1)
 
@@ -27,18 +37,28 @@ class Message:
     performative: str
     content: dict[str, Any]
     conversation_id: str
+    protocol: str | None = None
+    reply_with: str | None = None
+    in_reply_to: str | None = None
+    language: str = LANGUAGE
+    ontology: str = ONTOLOGY
     id: int = field(default_factory=lambda: next(_ids))
     ts: float = field(default_factory=time.time)
 
     def brief(self) -> dict[str, Any]:
-        """Message header plus a size-bounded view of the content (for tracing)."""
+        """The message parameters plus a size-bounded view of the content (for tracing)."""
         return {
             "id": self.id,
             "ts": self.ts,
+            "performative": self.performative,
             "sender": self.sender,
             "receiver": self.receiver,
-            "performative": self.performative,
+            "language": self.language,
+            "ontology": self.ontology,
+            "protocol": self.protocol,
             "conversation_id": self.conversation_id,
+            "reply_with": self.reply_with,
+            "in_reply_to": self.in_reply_to,
             "content": _summarize(self.content),
         }
 
@@ -80,12 +100,15 @@ class Bus:
         if asyncio.iscoroutine(r):
             await r
 
-    async def send(self, sender: str, receiver: str, performative: str, content: dict[str, Any]) -> Message:
+    async def send(self, sender: str, receiver: str, performative: str, content: dict[str, Any], *,
+                   protocol: str | None = None, reply_with: str | None = None,
+                   in_reply_to: str | None = None) -> Message:
         if performative not in PERFORMATIVES:
             raise ValueError(f"unknown performative {performative}")
         if receiver not in self.mailboxes:
             raise KeyError(f"unknown agent {receiver}")
-        msg = Message(sender, receiver, performative, content, self.conversation_id)
+        msg = Message(sender, receiver, performative, content, self.conversation_id,
+                      protocol, reply_with, in_reply_to)
         brief = msg.brief()
         self.trace.append(brief)
         await self.emit({"type": "message", "message": brief})

@@ -65,8 +65,9 @@ def cmd_analyze(args) -> int:
     def obs(ev):
         if args.trace and ev["type"] == "message":
             m = ev["message"]
+            link = "".join(f"  {k.replace('_', '-')}={m[k]}" for k in ("reply_with", "in_reply_to") if m[k])
             print(f"  [{m['id']:>4}] {m['sender']:>11} -> {m['receiver']:<11} {m['performative']:<8} "
-                  f"{m['content'].get('type', '')}", file=sys.stderr)
+                  f"{m['content'].get('type', '')}{link}", file=sys.stderr)
 
     try:
         rep = analyze_sync(data, name, cfg, observer=obs)

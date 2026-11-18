@@ -57,4 +57,4 @@ class Normalizer(Agent):
             done = {"type": "end", **self.counts}
             await self.send(SIGNATURES, INFORM, done)
             await self.send(ANOMALY, INFORM, done)
-            await self.stage_done(**self.counts)
+            await self.stage_done(in_reply_to=msg.reply_with, **self.counts)

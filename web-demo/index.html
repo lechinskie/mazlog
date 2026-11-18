@@ -545,7 +545,7 @@ $("#cfg-export").addEventListener("click", () => download("mazlog.config.json", 
 function renderAbout() {
   const rows = META.agents.map(a => { const i = META.agent_info[a]; return h("tr", {}, h("td", {}, h("b", {}, i.title)), h("td", {}, i.role), h("td", { class: "small muted" }, i.papers)); });
   $("#about").replaceChildren(h("h2", {}, "Agents"), h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "agent"), h("th", {}, "role"), h("th", {}, "based on"))), h("tbody", {}, ...rows)),
-    h("p", { class: "small muted" }, "Agents communicate only through asynchronous FIPA-ACL style messages (REQUEST, INFORM, FAILURE) with JSON content. Each agent runs as its own asyncio task with a private mailbox."));
+    h("p", { class: "small muted" }, "Agents communicate only through asynchronous FIPA-ACL messages (performatives REQUEST, INFORM, FAILURE; language json; ontology mazlog-log-analysis). The Coordinator's requests to the Normalizer follow the fipa-request protocol. Click a row of the message table to see every parameter of a message. Each agent runs as its own asyncio task with a private mailbox."));
 }
 
 // ---------------------------------------------------------------- boot
