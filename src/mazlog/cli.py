@@ -1,9 +1,12 @@
 """mazlog command line.
 
-    mazlog analyze FILE [--set PATH=VALUE ...] [--json OUT] [--all] [--trace] [--fail-on-incident]
+    mazlog analyze FILE [--json F] [--ecs F] [--navigator F] [--min-level L] [--from T] [--to T] [--all] ...
+    mazlog explain [LINE ...] [--file FILE]
+    mazlog rules [list [FILTER] | show ID | test [ID] [--fixtures DIR]]
     mazlog config [show | list [FILTER] | get PATH | set PATH=VALUE ... | init]
 
-Exit codes: 0 done, 1 incident detected (only with --fail-on-incident), 2 bad input or configuration.
+Exit codes: 0 done; 1 incident detected (only with --fail-on-incident) or a rule test failed; 2 bad input
+or configuration.
 """
 
 from __future__ import annotations
@@ -118,6 +121,79 @@ def cmd_explain(args) -> int:
     return 0
 
 
+def _attack(tags) -> str:
+    """ATT&CK tags as shown in a list: attack.credential_access, attack.t1110.001 -> credential_access, T1110.001."""
+    names = [t.removeprefix("attack.") for t in tags]
+    return ", ".join(n.upper() if n[1:2].isdigit() else n for n in names)
+
+
+def _rules_list(cfg: dict, flt: str) -> int:
+    rows = [("ID", "TITLE", "LEVEL", "ENABLED", "ATT&CK")]
+    for rule in sorted(config_mod.RULES.values(), key=lambda r: r.id):
+        row = (rule.id, rule.title, rule.level, "yes" if cfg["rules"][rule.id]["enabled"] else "no", _attack(rule.tags))
+        if flt in " ".join(row).lower():
+            rows.append(row)
+    widths = [max(len(r[i]) for r in rows) for i in range(4)]
+    for row in rows:
+        print(("  ".join(cell.ljust(w) for cell, w in zip(row, widths)) + "  " + row[4]).rstrip())
+    return 0
+
+
+def _rules_show(cfg: dict, rule) -> int:
+    print(f"# {rule.path}")
+    print(rule.path.read_text(encoding="utf-8").rstrip("\n"))
+    print("\n# settings in effect")
+    for f in config_mod.SCHEMA:
+        if f.path.startswith(f"rules.{rule.id}."):
+            cur = config_mod.get(cfg, f.path)
+            changed = "" if cur == f.default else f"   (default {json.dumps(f.default)})"
+            print(f"{f.path} = {json.dumps(cur)}{changed}")
+    return 0
+
+
+def _rules_test(args, rules: list) -> int:
+    from . import ruletest
+
+    roots = [Path(args.fixtures)] if args.fixtures else [config_mod.user_rules_dir(args.config), ruletest.REPO_FIXTURES]
+    cases = failed = without = 0
+    for rule in rules:
+        directory = ruletest.fixture_dir(rule.id, roots)
+        if directory is None:
+            without += 1
+            continue
+        print(f"{rule.id}  ({directory})")
+        for log in sorted(directory.glob("*.log")):
+            case = ruletest.run_case(rule.id, log)
+            cases += 1
+            failed += not case["passed"]
+            print(f"  {'pass' if case['passed'] else 'FAIL'}  {case['name']}")
+            if "error" in case:
+                print(f"        {case['error']}")
+            elif not case["passed"]:
+                print(f"        expected: {json.dumps(case['expected'])}")
+                print(f"        got:      {json.dumps(case['got'])}")
+    if not cases:
+        where = " or ".join(f"{root}/<rule-id>/" for root in roots)
+        print(f"mazlog: no fixtures found in {where}", file=sys.stderr)
+        return 2
+    print(f"{cases} case(s) for {len(rules) - without} rule(s): {cases - failed} passed, {failed} failed"
+          + (f"; {without} rule(s) without fixtures" if without else ""))
+    return 1 if failed else 0
+
+
+def cmd_rules(args) -> int:
+    cfg = _load_cfg(args)
+    if args.action == "list":
+        return _rules_list(cfg, (args.filter or "").lower())
+    rule = config_mod.RULES.get(args.id) if args.id else None
+    if args.id and rule is None:
+        print(f"mazlog: unknown rule '{args.id}'; see `mazlog rules list`", file=sys.stderr)
+        return 2
+    if args.action == "show":
+        return _rules_show(cfg, rule)
+    return _rules_test(args, [rule] if rule else sorted(config_mod.RULES.values(), key=lambda r: r.id))
+
+
 def cmd_config(args) -> int:
     target = Path(args.config or config_mod.DEFAULT_CONFIG_FILE)
     action = args.action or "show"
@@ -161,8 +237,9 @@ def cmd_config(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="mazlog", description="Multi-agent security log analyzer",
-                                 epilog="Settings: `mazlog config list`. Exit codes: 0 ok, 1 incident "
-                                        "(with --fail-on-incident), 2 bad input/config.")
+                                 epilog="Settings: `mazlog config list`. Exit codes: 0 done; 1 incident "
+                                        "detected (with --fail-on-incident) or a rule test failed; 2 bad "
+                                        "input or configuration.")
     ap.add_argument("--version", action="version", version=f"mazlog {__version__}")
     ap.add_argument("--config", metavar="FILE",
                     help=f"configuration JSON (default: ./{config_mod.DEFAULT_CONFIG_FILE} if present, else built-in defaults)")
@@ -202,6 +279,21 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--file", "-f", metavar="FILE", help="read the lines from FILE (- for standard input)")
     e.add_argument("--set", action="append", metavar="PATH=VALUE", help="override one setting (repeatable)")
     e.set_defaults(func=cmd_explain)
+
+    r = sub.add_parser("rules", help="list, show or test the detection rules")
+    rsub = r.add_subparsers(dest="action", required=True)
+    rl = rsub.add_parser("list", help="every rule: id, title, level, enabled, ATT&CK tags")
+    rl.add_argument("filter", nargs="?", help="show only the rules whose row contains this text")
+    rs = rsub.add_parser("show", help="the rule file and the rule's settings in effect")
+    rs.add_argument("id", help="rule id, e.g. web_sql_injection")
+    rt = rsub.add_parser("test", help="run the fixtures of one rule, or of every rule",
+                         description="A fixture is a log with the findings the rule must produce on it: "
+                         "<rule-id>/<case>.log and <rule-id>/<case>.json. mazlog looks for the <rule-id>/ "
+                         "directory in rules.d/ next to the config file, then in ./tests/rules/. "
+                         "Exit code 1 when a case fails.")
+    rt.add_argument("id", nargs="?", help="rule id (default: every rule that has fixtures)")
+    rt.add_argument("--fixtures", metavar="DIR", help="look for <rule-id>/ in DIR only")
+    r.set_defaults(func=cmd_rules)
 
     c = sub.add_parser("config", help="show, describe or change settings",
                        description="show: all settings in effect, as JSON. list [FILTER]: every setting with "

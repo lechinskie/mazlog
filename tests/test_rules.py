@@ -9,6 +9,7 @@ import pytest
 
 from mazlog import config as C
 from mazlog import governance as g
+from mazlog import ruletest
 from mazlog.detectors import DETECTORS
 from mazlog.cli import main as cli
 from mazlog.pipeline import analyze_sync
@@ -149,18 +150,10 @@ def test_cli_reads_rules_d_next_to_the_config(rules_d, capsys):
 
 
 # ------------------------------------------------------------------ one fixture directory per rule
-# tests/rules/<rule-id>/<case>.log is analyzed with the "config" of <case>.json; the findings of that rule
-# must equal its "findings". Regenerate with MAZLOG_UPDATE_GOLDEN=1 after reviewing the change.
+# The fixture format is described in mazlog/ruletest.py. Regenerate the expected findings with
+# MAZLOG_UPDATE_GOLDEN=1 after reviewing the change.
 FIXTURES = Path(__file__).parent / "rules"
 CASES = sorted(p.relative_to(FIXTURES).with_suffix("").as_posix() for p in FIXTURES.glob("*/*.log"))
-
-
-def rule_findings(report: dict, rule_id: str) -> list[dict]:
-    findings = sorted((f for inc in report["incidents"] for f in inc["findings"] if f["rule"] == rule_id),
-                      key=lambda f: f["id"])
-    return [{"category": f["category"], "tier": f["tier"], "severity": f["severity"], "confidence": f["confidence"],
-             "mitre": f["mitre"], "entities": f["entities"], "evidence_lines": [e["line"] for e in f["evidence"]]}
-            for f in findings]
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -170,7 +163,7 @@ def test_rule_fixture(case):
     expected = json.loads(expected_path.read_text())
     report = analyze_sync(log.read_bytes(), log.name, expected["config"])
     assert report["summary"]["rejected"] == 0
-    got = rule_findings(report, rule.id)
+    got = ruletest.expected(report, rule.id)
     if os.environ.get("MAZLOG_UPDATE_GOLDEN"):
         expected["findings"] = got
         expected_path.write_text(json.dumps(expected, indent=1) + "\n")

@@ -1,6 +1,9 @@
 """The analyze filters and output formats, and the explain and rules commands."""
 
 import json
+import re
+import shutil
+from pathlib import Path
 
 import pytest
 
@@ -268,3 +271,112 @@ def test_explain_never_reports_a_match_for_a_rule_that_needs_several_events(caps
     out = explained(capsys, *[SSH_FAILURE] * 8, "--set", "normalizer.default_year=2026")
     assert out.count("syslog_ssh_brute_force: needs more events") == 8
     assert not any(f"{rule_id}: match" in out for rule_id in several)
+
+
+# ------------------------------------------------------------------ rules
+FIXTURES = Path(__file__).parent / "rules"
+SSTI = """id = "web_template_injection"
+title = "Web template injection"
+status = "experimental"
+description = "Template expressions in the request target."
+level = "high"
+tags = ["attack.initial_access", "attack.t1190"]
+logsource = "web"
+
+[detection]
+detector = "url_payload"
+category = "Template Injection"
+blocked_statuses = [403]
+patterns = ['\\{\\{.*\\}\\}']
+"""
+SSTI_LOG = '192.0.2.9 - - [17/Nov/2026:14:00:00 +0000] "GET /hello?name={{7*7}} HTTP/1.1" 200 120 "-" "curl/8.4.0"\n'
+SSTI_FINDING = {"category": "Template Injection", "tier": "CONFIRMED", "severity": "HIGH", "confidence": 95,
+                "mitre": ["T1190"], "entities": {"ips": ["192.0.2.9"], "users": []}, "evidence_lines": [1]}
+
+
+@pytest.fixture
+def workdir(tmp_path, monkeypatch):
+    """An empty working directory: no config file, no rules.d/, no tests/rules/."""
+    monkeypatch.chdir(tmp_path)
+    yield tmp_path
+    C.use_rules()
+
+
+def test_rules_list(workdir, capsys):
+    assert cli(["rules", "list"]) == 0
+    rows = capsys.readouterr().out.splitlines()
+    assert rows[0].split() == ["ID", "TITLE", "LEVEL", "ENABLED", "ATT&CK"]
+    assert [r.split()[0] for r in rows[1:]] == sorted(C.RULES)
+    (row,) = [r for r in rows if r.startswith("syslog_ssh_brute_force ")]
+    assert re.split(r"\s{2,}", row) == ["syslog_ssh_brute_force", "SSH brute force", "high", "yes",
+                                        "credential_access, T1110.001, initial_access, T1078"]
+
+    (workdir / "mazlog.config.json").write_text('{"rules": {"web_scan_404": {"enabled": false}}}')
+    assert cli(["rules", "list", "t1595"]) == 0
+    rows = capsys.readouterr().out.splitlines()
+    assert [r.split()[0] for r in rows] == ["ID", "web_scan_404", "web_scanner_user_agent"]
+    assert re.split(r"\s{2,}", rows[1])[2:4] == ["medium", "no"] and re.split(r"\s{2,}", rows[2])[3] == "yes"
+
+
+def test_rules_show(workdir, capsys):
+    (workdir / "mazlog.config.json").write_text('{"rules": {"web_scan_404": {"threshold": 40}}}')
+    assert cli(["rules", "show", "web_scan_404"]) == 0
+    out = capsys.readouterr().out
+    path = C.RULES["web_scan_404"].path
+    assert out == (f"# {path}\n{path.read_text().rstrip()}\n\n# settings in effect\n"
+                   "rules.web_scan_404.enabled = true\n"
+                   "rules.web_scan_404.threshold = 40   (default 20)\n"
+                   "rules.web_scan_404.window_s = 60\n")
+    assert "https://attack.mitre.org/techniques/T1595/003/" in out
+    assert cli(["rules", "show", "web_nothing"]) == 2
+    assert "unknown rule 'web_nothing'" in capsys.readouterr().err
+
+
+def test_rules_test_runs_the_repository_fixtures(monkeypatch, capsys):
+    monkeypatch.chdir(FIXTURES.parent.parent)
+    assert cli(["rules", "test", "web_sql_injection"]) == 0
+    assert capsys.readouterr().out == ("web_sql_injection  (tests/rules/web_sql_injection)\n"
+                                       "  pass  benign_queries\n  pass  outcomes\n"
+                                       "2 case(s) for 1 rule(s): 2 passed, 0 failed\n")
+    assert cli(["rules", "test"]) == 0
+    out = capsys.readouterr().out
+    cases = len(list(FIXTURES.glob("*/*.log")))
+    assert out.endswith(f"{cases} case(s) for {len(C.RULES)} rule(s): {cases} passed, 0 failed\n")
+    assert "FAIL" not in out and out.count("  pass  ") == cases
+
+
+def test_rules_test_reports_a_failing_case(workdir, capsys):
+    shutil.copytree(FIXTURES / "web_scan_404", workdir / "fx" / "web_scan_404")
+    spec = workdir / "fx" / "web_scan_404" / "burst.json"
+    data = json.loads(spec.read_text())
+    data["findings"][0]["severity"] = "HIGH"
+    spec.write_text(json.dumps(data))
+    (workdir / "fx" / "web_scan_404" / "orphan.log").write_text(SSTI_LOG)
+    assert cli(["rules", "test", "--fixtures", "fx"]) == 1
+    out = capsys.readouterr().out
+    assert "  FAIL  burst\n        expected: [{" in out and '"severity": "MEDIUM"' in out.split("got:")[1]
+    assert "  FAIL  orphan\n        orphan.json is missing\n" in out and "  pass  slow_or_few\n" in out
+    assert out.endswith(f"3 case(s) for 1 rule(s): 1 passed, 2 failed; {len(C.RULES) - 1} rule(s) without fixtures\n")
+
+    assert cli(["rules", "test", "web_xss", "--fixtures", "fx"]) == 2
+    assert "no fixtures found in fx/<rule-id>/" in capsys.readouterr().err
+    assert cli(["rules", "test"]) == 2
+    assert "no fixtures found in rules.d/<rule-id>/ or tests/rules/<rule-id>/" in capsys.readouterr().err
+    assert cli(["rules", "test", "web_nothing"]) == 2
+    capsys.readouterr()
+
+
+def test_rules_test_finds_the_fixtures_of_a_user_rule_next_to_it(workdir, capsys):
+    rules_d = workdir / "etc" / "rules.d"
+    (rules_d / "web_template_injection").mkdir(parents=True)
+    (rules_d / "web_template_injection.toml").write_text(SSTI)
+    (rules_d / "web_template_injection" / "expression.log").write_text(SSTI_LOG)
+    (rules_d / "web_template_injection" / "expression.json").write_text(json.dumps({"findings": [SSTI_FINDING]}))
+    (workdir / "etc" / "mazlog.config.json").write_text("{}")
+    config = str(workdir / "etc" / "mazlog.config.json")
+    assert cli(["--config", config, "rules", "test", "web_template_injection"]) == 0
+    assert "  pass  expression\n1 case(s) for 1 rule(s): 1 passed, 0 failed\n" in capsys.readouterr().out
+    assert cli(["--config", config, "rules", "list", "template"]) == 0
+    assert "web_template_injection  Web template injection  high" in capsys.readouterr().out
+    assert cli(["--config", config, "rules", "show", "web_template_injection"]) == 0
+    assert capsys.readouterr().out.startswith(f"# {rules_d / 'web_template_injection.toml'}\nid = ")
