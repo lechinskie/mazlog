@@ -20,8 +20,8 @@ class Verifier(Agent):
         super().__init__(bus, cfg)
         self.originals: LogSource | list[str] = []  # original line i is originals[i - 1]
         self.done: set[str] = set()
-        self.accepted: list[dict] = []
-        self.audit: list[dict] = []
+        # per detector, in the order it sent them: (finding, audit record)
+        self.audited: dict[str, list[tuple[dict, dict]]] = {d: [] for d in self.detectors}
 
     async def handle(self, msg: Message) -> None:
         c = msg.content
@@ -31,13 +31,14 @@ class Verifier(Agent):
             for f in c["findings"]:
                 rec = audit_finding(f, self.originals, self.cfg)
                 f["audit"] = {"status": rec["status"], "reasons": rec["reasons"]}
-                self.audit.append(rec)
-                if rec["status"] != "FAIL":
-                    self.accepted.append(f)
+                self.audited[msg.sender].append((f, rec))
                 await self.set_state("working", f"{f['id']}: {rec['status']}")
         elif c["type"] == "detector_done":
             self.done.add(c["agent"])
             if self.done >= set(self.detectors):
-                counts = {s: sum(1 for r in self.audit if r["status"] == s) for s in ("PASS", "CORRECTED", "FAIL")}
-                await self.send(RELATOR, INFORM, {"type": "verified", "findings": self.accepted, "audit": self.audit})
+                audited = [pair for d in self.detectors for pair in self.audited[d]]
+                audit = [rec for _, rec in audited]
+                accepted = [f for f, rec in audited if rec["status"] != "FAIL"]
+                counts = {s: sum(1 for r in audit if r["status"] == s) for s in ("PASS", "CORRECTED", "FAIL")}
+                await self.send(RELATOR, INFORM, {"type": "verified", "findings": accepted, "audit": audit})
                 await self.stage_done(**{k.lower(): v for k, v in counts.items()})

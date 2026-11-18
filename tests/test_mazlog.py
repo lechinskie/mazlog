@@ -255,6 +255,18 @@ def test_config_changes_behaviour(samples):
     assert any("198.51.100.7" in f["entities"]["ips"] for f in rules)
 
 
+def test_audit_lists_the_findings_of_each_detector_in_order(samples):
+    rep = analyze_sync((samples / "web_attack.log").read_text(), "web_attack.log",
+                       {"rules": {"any_rate_spike": {"z_threshold": 1.0, "min_events": 1}}},
+                       extra_findings=fabricated)
+    ids = [a["finding_id"] for a in rep["audit"]]
+    signatures = [i for i in ids if not i.startswith("ANO-")]
+    assert any(i.startswith("ANO-") for i in ids) and ids[:len(signatures)] == signatures
+    for prefix in ("SIG-", "ANO-"):
+        own = [i for i in ids if i.startswith(prefix)]
+        assert own == sorted(own)
+
+
 # ------------------------------------------------------------------ reports
 def test_terminal_report_has_one_line_per_finding(samples):
     rep = analyze_sync((samples / "web_attack.log").read_text(), "web_attack.log", extra_findings=fabricated)
