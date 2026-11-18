@@ -1,0 +1,1 @@
+203.0.113.99 - - [17/Nov/2026:14:20:30 +0000] "GET /cgi-bin/ping?host=127.0.0.1;cat%20/etc/passwd HTTP/1.1" 403 199 "-" "python-requests/2.32.3"

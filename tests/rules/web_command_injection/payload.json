@@ -1,0 +1,24 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Command Injection",
+   "tier": "CONTAINED",
+   "severity": "MEDIUM",
+   "confidence": 73,
+   "mitre": [
+    "T1190",
+    "T1059.004"
+   ],
+   "entities": {
+    "ips": [
+     "203.0.113.99"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    1
+   ]
+  }
+ ]
+}

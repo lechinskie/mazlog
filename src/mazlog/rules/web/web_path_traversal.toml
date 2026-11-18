@@ -1,0 +1,21 @@
+id = "web_path_traversal"
+title = "Web path traversal"
+status = "stable"
+description = "Directory traversal sequences or system file paths in the request target. Outcome by HTTP status: 2xx = CONFIRMED, blocked = CONTAINED, other = SUSPICIOUS."
+level = "high"
+tags = ["attack.initial_access", "attack.t1190"]
+references = ["Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b", "https://attack.mitre.org/techniques/T1190/"]
+logsource = "web"
+falsepositives = ["Applications that pass relative paths in a query parameter", "Authorized penetration tests"]
+
+[detection]
+detector = "url_payload"
+category = "Path Traversal"
+blocked_statuses = [403, 406, 429, 444]
+patterns = [
+    '\.\./',
+    '\.\.\\',
+    '/etc/(?:passwd|shadow|hosts|group)\b',
+    '\b(?:win|boot)\.ini\b',
+    '/proc/self/',
+]

@@ -1,0 +1,22 @@
+id = "web_xss"
+title = "Web cross-site scripting (XSS)"
+status = "stable"
+description = "Script or HTML injection payloads in the request target. Outcome by HTTP status: 2xx = CONFIRMED, blocked = CONTAINED, other = SUSPICIOUS."
+level = "high"
+tags = ["attack.initial_access", "attack.t1190"]
+references = ["Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b", "https://attack.mitre.org/techniques/T1190/"]
+logsource = "web"
+falsepositives = ["Search queries or documentation pages that quote HTML or JavaScript", "Authorized penetration tests"]
+
+[detection]
+detector = "url_payload"
+category = "XSS"
+blocked_statuses = [403, 406, 429, 444]
+patterns = [
+    '<\s*script',
+    'javascript\s*:',
+    '\bon(?:error|load|mouseover|focus)\s*=',
+    '<\s*(?:img|svg|iframe|body)\b[^>]*>',
+    'document\.cookie',
+    '\balert\s*\(',
+]

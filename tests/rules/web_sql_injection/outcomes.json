@@ -1,0 +1,42 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "SQL Injection",
+   "tier": "CONFIRMED",
+   "severity": "HIGH",
+   "confidence": 97,
+   "mitre": [
+    "T1190"
+   ],
+   "entities": {
+    "ips": [
+     "192.0.2.77"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    1,
+    2
+   ]
+  },
+  {
+   "category": "SQL Injection",
+   "tier": "CONTAINED",
+   "severity": "MEDIUM",
+   "confidence": 73,
+   "mitre": [
+    "T1190"
+   ],
+   "entities": {
+    "ips": [
+     "192.0.2.77"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    3
+   ]
+  }
+ ]
+}

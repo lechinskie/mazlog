@@ -13,13 +13,6 @@ from .. import governance as g
 from .base import Context, Param, clusters, detector, max_in_window, url_path
 
 WINDOW_MAX = 86400
-# payload class -> (finding category, ATT&CK techniques); the patterns come from the rule file
-PAYLOAD_CLASSES = {
-    "sqli": ("SQL Injection", ["T1190"]),
-    "xss": ("XSS", ["T1190"]),
-    "traversal": ("Path Traversal", ["T1190"]),
-    "cmdi": ("Command Injection", ["T1190", "T1059.004"]),
-}
 
 
 @detector(
@@ -47,25 +40,23 @@ def http_404_burst(ctx: Context, rule, p: dict) -> list[dict]:
 
 
 @detector(
-    Param("blocked_statuses", "list[int]", "Statuses meaning 'blocked'",
-          "HTTP statuses read as BLOCKED/DROPPED (CONTAINED)."),
-    Param("sqli", "bool", "SQL injection", source="Le2026 Fig. 9-b / Hmimou2025 Fig. 4"),
-    Param("sqli_patterns", "list[regex]", "SQL injection patterns"),
-    Param("xss", "bool", "XSS", source="Le2026 Fig. 9-b"),
-    Param("xss_patterns", "list[regex]", "XSS patterns"),
-    Param("traversal", "bool", "Path traversal"),
-    Param("traversal_patterns", "list[regex]", "Path traversal patterns"),
-    Param("cmdi", "bool", "Command injection"),
-    Param("cmdi_patterns", "list[regex]", "Command injection patterns"),
+    Param("category", "str", "Finding category", "Name of the attack class in the findings."),
+    Param("blocked_statuses", "list[int]", "Blocked statuses", "HTTP statuses that mean the request was blocked "
+          "(CONTAINED)."),
+    Param("patterns", "list[regex]", "Payload patterns", "Regular expressions matched (case-insensitive) on the "
+          "URL-decoded request target."),
 )
 def url_payload(ctx: Context, rule, p: dict) -> list[dict]:
-    """Payload patterns matched (case-insensitive) on the twice URL-decoded request target."""
+    """Payload patterns on the twice URL-decoded request target; one finding per source IP and outcome."""
     blocked = set(p["blocked_statuses"])
-    patterns = {key: [re.compile(x, re.I) for x in p[f"{key}_patterns"]] for key in PAYLOAD_CLASSES if p[key]}
+    patterns = [re.compile(x, re.I) for x in p["patterns"]]
+    cat = p["category"]
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for e in ctx.web:
         target = e["extra"].get("path", "") or e["message"]
         decoded = unquote_plus(unquote_plus(target))
+        if not any(r.search(decoded) for r in patterns):
+            continue
         status = e["extra"].get("status", 0)
         if 200 <= status < 300:
             tier = g.CONFIRMED
@@ -73,17 +64,14 @@ def url_payload(ctx: Context, rule, p: dict) -> list[dict]:
             tier = g.CONTAINED
         else:
             tier = g.SUSPICIOUS
-        for key, pats in patterns.items():
-            if any(r.search(decoded) for r in pats):
-                groups[(key, e["source_ip"], tier)].append(e)
+        groups[(e["source_ip"], tier)].append(e)
     out = []
-    for (key, ip, tier), evs in groups.items():
-        cat, mitre = PAYLOAD_CLASSES[key]
+    for (ip, tier), evs in groups.items():
         statuses = sorted({e["extra"]["status"] for e in evs})
         outcome = {g.CONFIRMED: "server answered with success", g.CONTAINED: "request was blocked",
                    g.SUSPICIOUS: "no evidence of success"}[tier]
         out.append(ctx.finding(
-            rule, category=cat, domain=g.SECURITY, tier=tier, mitre=mitre, evs=evs,
+            rule, category=cat, domain=g.SECURITY, tier=tier, mitre=rule.techniques, evs=evs,
             description=f"{len(evs)} request(s) from {ip} carrying {cat} payloads; HTTP {statuses}: {outcome}.",
             ips=[ip], users=[e["user"] for e in evs]))
     return out

@@ -1,0 +1,24 @@
+id = "web_sql_injection"
+title = "Web SQL injection"
+status = "stable"
+description = "SQL injection payloads in the request target. Outcome by HTTP status: 2xx = CONFIRMED, blocked = CONTAINED, other = SUSPICIOUS."
+level = "high"
+tags = ["attack.initial_access", "attack.t1190"]
+references = ["Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b", "Hmimou et al., IEEE Access 13 (2025), doi:10.1109/ACCESS.2025.3602681, Fig. 4", "https://attack.mitre.org/techniques/T1190/"]
+logsource = "web"
+falsepositives = ["Search queries or documentation pages that quote SQL", "Authorized penetration tests"]
+
+[detection]
+detector = "url_payload"
+category = "SQL Injection"
+blocked_statuses = [403, 406, 429, 444]
+patterns = [
+    'union(?:\s|/\*.*?\*/)+(?:all\s+)?select',
+    ''''\s*(?:or|and)\s*'?\d+'?\s*=\s*'?\d+''',
+    '\bor\s+1\s*=\s*1\b',
+    '\b(?:sleep|benchmark|pg_sleep)\s*\(',
+    '\bwaitfor\s+delay\b',
+    '\binformation_schema\b',
+    ';\s*(?:drop|delete|insert|update)\s+\w',
+    ''''\s*(?:--|#)''',
+]

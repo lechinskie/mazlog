@@ -122,7 +122,7 @@ A rule is one TOML file, `src/mazlog/rules/<logsource>/<id>.toml`, where the log
 | Log source | Rules |
 |---|---|
 | syslog | `syslog_ssh_brute_force`, `syslog_sudo_after_failures`, `syslog_service_account_escalation`, `syslog_off_hours_login`, `syslog_unknown_ip_login`, `syslog_process_crash` |
-| web | `web_scan_404`, `web_scanner_user_agent`, `web_attack_payload`, `web_sensitive_file`, `web_shell`, `web_large_response`, `web_login_brute_force`, `web_error_burst`, `web_server_error` |
+| web | `web_scan_404`, `web_scanner_user_agent`, `web_sql_injection`, `web_xss`, `web_path_traversal`, `web_command_injection`, `web_sensitive_file`, `web_shell`, `web_large_response`, `web_login_brute_force`, `web_error_burst`, `web_server_error` |
 | app | `app_exception` |
 | any | `any_rate_spike`, `any_source_outlier` |
 

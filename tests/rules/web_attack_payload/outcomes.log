@@ -1,6 +1,0 @@
-192.0.2.77 - - [17/Nov/2026:14:20:00 +0000] "GET /products?id=-1%20UNION%20SELECT%20username,password%20FROM%20users--%20- HTTP/1.1" 200 3120 "-" "curl/8.4.0"
-192.0.2.77 - - [17/Nov/2026:14:20:05 +0000] "GET /products?id=12%27%20OR%20%271%27=%271 HTTP/1.1" 200 2800 "-" "curl/8.4.0"
-192.0.2.77 - - [17/Nov/2026:14:20:09 +0000] "GET /login?user=admin%27-- HTTP/1.1" 403 199 "-" "curl/8.4.0"
-192.0.2.77 - - [17/Nov/2026:14:20:14 +0000] "GET /search?q=%3Cscript%3Ealert(1)%3C/script%3E HTTP/1.1" 404 196 "-" "curl/8.4.0"
-192.0.2.77 - - [17/Nov/2026:14:20:20 +0000] "GET /index.php?page=../../../../etc/passwd HTTP/1.1" 404 196 "-" "curl/8.4.0"
-203.0.113.99 - - [17/Nov/2026:14:20:30 +0000] "GET /cgi-bin/ping?host=127.0.0.1;cat%20/etc/passwd HTTP/1.1" 403 199 "-" "python-requests/2.32.3"
