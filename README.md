@@ -30,6 +30,8 @@ mazlog analyze ssl_access_log --json report.json
 zcat access.log.2.gz | mazlog analyze - --name access.log
 ```
 
+Standard input is copied to a temporary file first, because the log is read more than once.
+
 Sample output:
 
 ```
@@ -109,7 +111,8 @@ The settings you will most likely tune:
 | `rules.web_sensitive_file.patterns` | `.env`, `.git/`, `*.sql`, ... | paths that must never be served |
 | `rules.any_rate_spike.z_threshold` / `rules.any_source_outlier.z_threshold` | 3.0 | how unusual a window or a source must be |
 | `relator.correlation_window_s` | 600 | findings closer than this, sharing an IP or user, form one incident |
-| `coordinator.max_file_mb` | 500 | largest accepted file (it needs about 15x the file size in RAM) |
+| `coordinator.max_file_mb` | 500 | largest accepted file; it may be larger than the memory of the machine |
+| `normalizer.workers` | 0 | processes that parse a log of more than 100,000 lines: 0 = one per CPU, at most 8; 1 = none |
 
 ## Rules
 
@@ -189,10 +192,15 @@ ACL parameters performative (`REQUEST`, `INFORM` or `FAILURE`), sender, receiver
 ontology (`mazlog-log-analysis`), protocol, conversation id, reply-with and in-reply-to. One analysis is one
 conversation; the Coordinator's requests to the Normalizer follow the `fipa-request` protocol.
 
+The Coordinator sends the log to the Normalizer in blocks, twice. In the first round the Normalizer builds a
+profile of the whole log (events per time window and per source, response sizes) and sends it to the
+detectors. In the second round it sends the events, and each rule reads them once, keeping counters, time
+windows and its first evidence lines instead of the events.
+
 | Agent | Role | Corresponds to |
 |---|---|---|
-| 1. Coordinator | validates input, detects the log type, splits the file into blocks, keeps the original lines | Hmimou Task Dispatcher, Le Log Segmenter |
-| 2. Normalizer | parses lines into events (ISO 8601 time, severity, IP, user, line number) | Le Header/Body/Tail Formatters |
+| 1. Coordinator | validates input, detects the log type, reads the file block by block and sends each block | Hmimou Task Dispatcher, Le Log Segmenter |
+| 2. Normalizer | parses lines into events (ISO 8601 time, severity, IP, user, line number), profiles the log | Le Header/Body/Tail Formatters |
 | 3. Signature Detector | runs the rules: known attacks and errors, mapped to MITRE ATT&CK | Hmimou Suricata/RegEx stage, Le Forensic Security Analysis |
 | 4. Anomaly Detector | runs the statistical rules: z-scores over time windows and sources | Hmimou Fig. 4 |
 | 5. Verifier | checks evidence word for word, caps confidence, enforces domain isolation, aligns severity | Le Hallucination Guard |
@@ -201,12 +209,16 @@ conversation; the Coordinator's requests to the Normalizer follow the `fipa-requ
 Use from Python:
 
 ```python
+from pathlib import Path
 from mazlog.pipeline import analyze_sync
+
 cfg = {"rules": {"syslog_ssh_brute_force": {"threshold": 10}}}
-report = analyze_sync(open("auth.log", "rb").read(), "auth.log", cfg)
+report = analyze_sync(Path("auth.log"), cfg=cfg)
 for inc in report["incidents"]:
     print(inc["id"], inc["severity"], inc["incident_detected"], inc["entities"])
 ```
+
+The log is a `Path`, or its content as `bytes` or `str`.
 
 `analyze()`, the async version, also accepts an `observer` callback that receives every agent message as it
 is sent. To use your own rules from Python, call `mazlog.config.use_rules("rules.d")` first.
@@ -232,6 +244,28 @@ The Verifier checks every finding before it reaches the report:
 
 An incident is detected when its severity is HIGH or CRITICAL and none of its findings was rejected.
 
+### Speed and memory
+
+Measured on a 16-core laptop with Python 3.12 (`bench/bench.py`): time and peak memory of `mazlog analyze`,
+for the main process and for all processes together.
+
+| Log | Lines | Size | Time | Memory (main / all) | With `normalizer.workers=1` |
+|---|---|---|---|---|---|
+| AIT V1.1 Apache access log | 148,534 | 36 MB | 1.5 s | 45 / 179 MB | 2.5 s, 55 MB |
+| Loghub SSH.log | 655,146 | 70 MB | 5.1 s | 195 / 357 MB | 10.9 s, 167 MB |
+
+- The file is never loaded as a whole. Memory depends on the block size (at most 50,000 lines), on the
+  number of distinct IPs, paths and response sizes, and on the evidence lines of the findings, not on the
+  number of lines. The AIT log repeated 40 times (5.9 million lines, 1.4 GB) takes 17 s and 320 MB in the
+  main process, about 1 GB with the 8 workers. The Verifier and the report read original lines back from
+  the file.
+- A log up to 100,000 lines is parsed once in the main process. A larger one is parsed in both rounds by
+  worker processes (`normalizer.workers`), which pass on only the events that a rule uses.
+- Rules that depend on the order of events get them sorted by time. Lines that are out of order are held
+  back until no earlier one can follow, so a log whose timestamps jump back far needs more memory: for
+  example a syslog file that runs from December into January, which has no year and is read as one year.
+- The file must not change during the analysis.
+
 ### LLM narrative
 
 Set `relator.llm.enabled=true` to have a local Ollama model summarize the verified findings at the end of
@@ -251,7 +285,9 @@ src/mazlog/
   cli.py  config.py  pipeline.py    command line, settings, one analysis run
   bus.py                            ACL messages and the message bus
   agents/                           the six agents
-  parsers.py                        log lines -> events
+  source.py                         the log file, read in blocks and by line number
+  parsers.py  events.py             log lines -> events
+  profile.py                        what rules need to know about the whole log
   rules/<logsource>/<id>.toml       the rules
   detectors/                        the Python logic the rules select
   governance.py                     confidence tiers and the Verifier's audit
@@ -259,6 +295,7 @@ src/mazlog/
 tests/
   rules/<rule-id>/<case>.log, .json one fixture directory per rule
   golden/                           expected results of the synthetic scenarios
+bench/bench.py                      time and peak memory on the public datasets
 ```
 
 - **Rule tests.** `tests/rules/<rule-id>/<case>.log` is analyzed with the `config` of `<case>.json`, and the

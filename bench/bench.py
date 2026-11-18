@@ -3,15 +3,15 @@
     python bench/bench.py [FILE ...] [--repeat N] [--set PATH=VALUE ...]
 
 Without FILE it runs on the public datasets below (see datasets/SOURCES.md); files that are missing are
-skipped. Each run is a fresh process. The time is the best of N runs, the memory the largest peak RSS of
-the main process and of any worker process.
+skipped. Each run is a fresh process. The time is the best of N runs. "RSS MB" is the peak resident memory
+of the main process; "total MB" is the peak of the main process and its worker processes together (the
+sum of their proportional set sizes, sampled from /proc, so Linux only).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import resource
 import subprocess
 import sys
 import time
@@ -28,9 +28,9 @@ sys.path.insert(0, sys.argv[1])
 from mazlog.cli import main
 t0 = time.perf_counter()
 code = main(["analyze", sys.argv[2], "-q", *sys.argv[3:]])
-mb = lambda who: resource.getrusage(who).ru_maxrss / 1024
-print(json.dumps({"code": code, "seconds": time.perf_counter() - t0,
-                  "rss_mb": mb(resource.RUSAGE_SELF), "worker_rss_mb": mb(resource.RUSAGE_CHILDREN)}))
+print(json.dumps({"seconds": time.perf_counter() - t0,
+                  "rss_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024}))
+sys.exit(code)
 """
 
 
@@ -42,11 +42,38 @@ def count_lines(path: Path) -> int:
     return n
 
 
+def tree_mb(root: int) -> float:
+    """Memory of a process and its descendants in MB (proportional set size), 0 where /proc has none."""
+    parents = {}
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            parents[int(stat.parent.name)] = int(stat.read_text().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            pass
+    family = {root}
+    while (more := {pid for pid, parent in parents.items() if parent in family} - family):
+        family |= more
+    kb = 0
+    for pid in family:
+        try:
+            kb += sum(int(line.split()[1]) for line in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
+                      if line.startswith("Pss:"))
+        except (OSError, ValueError):
+            pass
+    return kb / 1024
+
+
 def run(path: Path, settings: list[str]) -> dict:
     args = [x for s in settings for x in ("--set", s)]
-    out = subprocess.run([sys.executable, "-c", CHILD, str(ROOT / "src"), str(path), *args],
-                         capture_output=True, text=True, check=True)
-    return json.loads(out.stdout.strip().splitlines()[-1])
+    proc = subprocess.Popen([sys.executable, "-c", CHILD, str(ROOT / "src"), str(path), *args],
+                            stdout=subprocess.PIPE, text=True)
+    total = 0.0
+    while proc.poll() is None:
+        total = max(total, tree_mb(proc.pid))
+        time.sleep(0.05)
+    if proc.returncode:
+        raise SystemExit(f"mazlog failed on {path}")
+    return {**json.loads(proc.stdout.read().strip().splitlines()[-1]), "total_mb": total}
 
 
 def main() -> None:
@@ -56,7 +83,7 @@ def main() -> None:
     ap.add_argument("--set", action="append", default=[], metavar="PATH=VALUE", help="setting for every run")
     args = ap.parse_args()
     files = [Path(f) for f in args.files] or [ROOT / f for f in DEFAULT_FILES]
-    print(f"{'file':<32} {'lines':>9} {'MB':>7} {'seconds':>8} {'lines/s':>9} {'RSS MB':>8} {'worker MB':>10}")
+    print(f"{'file':<32} {'lines':>9} {'MB':>7} {'seconds':>8} {'lines/s':>9} {'RSS MB':>8} {'total MB':>9}")
     for path in files:
         if not path.is_file():
             print(f"{path.name:<32} (missing, skipped)")
@@ -64,9 +91,9 @@ def main() -> None:
         lines, size = count_lines(path), path.stat().st_size / 1048576
         runs = [run(path, args.set) for _ in range(args.repeat)]
         best = min(r["seconds"] for r in runs)
-        rss, worker = max(r["rss_mb"] for r in runs), max(r["worker_rss_mb"] for r in runs)
+        rss, total = max(r["rss_mb"] for r in runs), max(r["total_mb"] for r in runs)
         print(f"{path.name[-32:]:<32} {lines:>9} {size:>7.1f} {best:>8.2f} {lines / best:>9.0f} {rss:>8.0f} "
-              f"{worker:>10.0f}")
+              f"{total:>9.0f}")
 
 
 if __name__ == "__main__":

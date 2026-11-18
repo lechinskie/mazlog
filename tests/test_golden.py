@@ -69,5 +69,5 @@ def test_real_dataset_matches_golden(name):
         pytest.skip(f"{log} not present")
     if not golden.is_file() and not UPDATE:
         pytest.skip(f"{golden} not generated")
-    report = analyze_sync(log.read_bytes(), log.name, {"normalizer": {"default_year": 2022}})
+    report = analyze_sync(log, cfg={"normalizer": {"default_year": 2022}})
     check(name, golden, report)

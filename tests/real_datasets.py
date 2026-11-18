@@ -99,7 +99,7 @@ def evaluate(ds: Dataset, base_cfg: dict | None = None) -> dict | None:
         cfg["normalizer"]["default_year"] = ds.year
     if ds.label_format:  # keep every evidence line so the labels can be matched (report would show 10)
         cfg["signatures"]["max_evidence_lines"] = 1000
-    rep = analyze_sync(path.read_bytes(), path.name, cfg)
+    rep = analyze_sync(path, cfg=cfg)
     labels = load_labels(ds)
     rules = Counter(r for i in rep["incidents"] if i["incident_detected"] for r in i["rules"])
     res = {"name": ds.name, "group": ds.group, "lines": rep["summary"]["lines"], "log_type": rep["run"]["log_type"],
