@@ -24,9 +24,7 @@ class AnomalyDetector(Agent):
             await self.set_state("working", f"{len(self.events)} events in windows")
         elif c["type"] == "end":
             await self.set_state("working", f"z-scores over {len(self.events)} events")
-            findings = []
-            if self.cfg["anomaly"]["enabled"]:
-                findings = await asyncio.to_thread(run_rules, self.name, self.events, self.cfg, config.RULES)
+            findings = await asyncio.to_thread(run_rules, self.name, self.events, self.cfg, config.RULES)
             if findings:
                 await self.send(VERIFIER, INFORM, {"type": "findings", "findings": findings})
             await self.send(VERIFIER, INFORM, {"type": "detector_done", "agent": self.name, "count": len(findings)})

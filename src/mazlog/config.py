@@ -1,7 +1,7 @@
 """Settings: schema, defaults, validation, load and save.
 
 A setting is addressed by a dotted path. There are two kinds:
-  - general settings (coordinator.*, normalizer.*, signatures.*, anomaly.*, verifier.*, relator.*),
+  - general settings (coordinator.*, normalizer.*, signatures.*, verifier.*, relator.*),
     declared here;
   - rule settings, rules.<rule-id>.enabled and rules.<rule-id>.<parameter>, generated from the rule files
     and the parameters their detectors declare. The rule file gives the default.
@@ -62,7 +62,6 @@ SETTINGS: list[Field] = [
     Field("signatures.fallback_min_paths", 50, "int", "Catch-all page: min paths",
           "A response size served with 2xx on at least this many distinct paths is the catch-all page.",
           2, 1000000),
-    Field("anomaly.enabled", True, "bool", "Anomaly detector", "Run the statistical rules (any_*)."),
     Field("verifier.contained_cap", 92, "int", "Max confidence: CONTAINED",
           "A blocked attack never exceeds this confidence.", 0, 100, LE_TIERS),
     Field("verifier.suspicious_min", 60, "int", "Min confidence: SUSPICIOUS",

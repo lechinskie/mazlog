@@ -113,12 +113,13 @@ def test_config_file_holds_only_overrides(tmp_path, capsys):
 
 def test_unknown_config_keys_warn_and_are_ignored(tmp_path, capsys):
     p = tmp_path / "c.json"
-    p.write_text(json.dumps({"anomaly": {"z_threshold": 2.5}, "rules": {"auth_ssh_brute_force": {"threshold": 9},
-                                                                        "web_scan_404": {"threshold": 40, "burst": 1}},
+    p.write_text(json.dumps({"anomaly": {"enabled": False}, "relator": {"window": 5},
+                             "rules": {"auth_ssh_brute_force": {"threshold": 9},
+                                       "web_scan_404": {"threshold": 40, "burst": 1}},
                              "colour": "red"}))
     cfg = C.load(p)
     err = capsys.readouterr().err
-    assert err == (f"mazlog: warning: {p}: unknown settings ignored: anomaly.z_threshold, "
+    assert err == (f"mazlog: warning: {p}: unknown settings ignored: anomaly, relator.window, "
                    "rules.auth_ssh_brute_force, rules.web_scan_404.burst, colour\n")
     assert cfg["rules"]["web_scan_404"]["threshold"] == 40
     assert cli(["--config", str(p), "config", "get", "rules.web_scan_404.threshold"]) == 0
