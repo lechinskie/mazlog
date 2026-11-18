@@ -75,8 +75,6 @@ th { font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spa
 .perf.REQUEST { background: var(--req); } .perf.INFORM { background: var(--inf); } .perf.FAILURE { background: var(--fail); }
 .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
 .sev-LOW { color: var(--muted); } .sev-MEDIUM { color: var(--warn); } .sev-HIGH { color: var(--bad); } .sev-CRITICAL { color: var(--crit); }
-.st-PASS { color: var(--ok); } .st-CORRECTED { color: var(--warn); } .st-FAIL { color: var(--bad); }
-.detected { background: var(--bad); color: #fff; border-color: var(--bad); }
 .incident { border-left: 4px solid var(--line); }
 .incident.is-detected { border-left-color: var(--bad); }
 .finding { border-top: 1px solid var(--line); padding: 10px 0; }
@@ -413,72 +411,40 @@ function sevBadge(sev) { return h("span", { class: "badge sev-" + sev }, sev); }
 function renderReport(r) {
   const S = r.summary;
   const wrap = h("div", {});
+  const others = r.incidents.filter(i => !i.incident_detected);
+  const rejected = r.audit.filter(a => a.status === "FAIL").map(a => a.finding_id);
+  const llm = r.narrative_source.startsWith("llm:");
   wrap.append(h("div", { class: "panel" },
     h("div", { class: "row", style: "justify-content:space-between" },
-      h("div", {}, h("h2", { style: "margin:0" }, `Report — ${r.run.filename}`),
-        h("div", { class: "small muted" }, `${r.run.log_type} log · ${r.run.messages} messages · ${r.generated_at} · run ${r.run.run_id}`)),
-      h("div", { class: "row" },
-        h("button", { class: "btn", onclick: () => download(r.run.filename + ".report.md", r.markdown, "text/markdown") }, "Download Markdown"),
-        h("button", { class: "btn", onclick: () => { const o = { ...r }; delete o.markdown; download(r.run.filename + ".report.json", JSON.stringify(o, null, 2), "application/json"); } }, "Download JSON"))),
-    h("div", { class: "stats", style: "margin-top:12px" }, ...[
-      [S.lines, "lines"], [S.events, "events"], [S.findings_total, "findings"], [S.verified, "pass"], [S.corrected, "corrected"],
-      [S.rejected, "rejected"], [S.incidents, "incidents"], [S.incidents_detected, "detected"]].map(([v, l]) => h("div", { class: "stat" }, h("b", {}, v), h("span", {}, l)))),
-    r.narrative_source.startsWith("llm:") ? h("p", {}, r.narrative) : null,
+      h("h2", { style: "margin:0" }, `${r.run.filename}: ${S.incidents_detected} incident(s) detected`),
+      h("button", { class: "btn", onclick: () => download(r.run.filename + ".report.json", JSON.stringify(r, null, 2), "application/json") }, "Download JSON")),
+    rejected.length ? h("div", { class: "guard" }, `Verifier rejected ${rejected.length} finding(s): ${rejected.join(", ")}`) : null,
+    llm ? h("p", {}, r.narrative) : null,
     r.llm_error ? h("div", { class: "small muted" }, `LLM narrative unavailable: ${r.llm_error}`) : null));
 
-  if (!r.incidents.length) wrap.append(h("div", { class: "panel empty" }, "No findings survived verification."));
-  const PAGE = 50;
   const incBox = h("div", {});
   wrap.append(incBox);
-  let shown = 0;
-  const more = h("div", { class: "panel row" });
-  const renderMore = () => {
-    for (const inc of r.incidents.slice(shown, shown + PAGE)) incBox.append(incidentCard(inc));
-    shown = Math.min(r.incidents.length, shown + PAGE);
-    more.replaceChildren(h("span", { class: "small muted" }, `Showing ${shown} of ${r.incidents.length} incidents (sorted by detection, severity, confidence).`),
-      shown < r.incidents.length ? h("button", { class: "btn", onclick: renderMore }, `Show ${Math.min(PAGE, r.incidents.length - shown)} more`) : null);
-  };
-  wrap.append(more);
-  renderMore();
+  for (const inc of r.incidents.filter(i => i.incident_detected)) incBox.append(incidentCard(inc));
+  if (others.length) {
+    const more = h("div", { class: "panel row" });
+    more.append(h("button", { class: "btn", onclick: () => { for (const inc of others) incBox.append(incidentCard(inc)); more.remove(); } },
+      `Show ${others.length} incident(s) not detected`));
+    wrap.append(more);
+  }
   function incidentCard(inc) {
     const card = h("div", { class: "panel incident" + (inc.incident_detected ? " is-detected" : "") });
-    card.append(h("div", { class: "row", style: "justify-content:space-between" },
-      h("div", { class: "row" }, h("h2", { style: "margin:0" }, inc.id), sevBadge(inc.severity),
-        inc.incident_detected ? h("span", { class: "badge detected" }, "INCIDENT DETECTED") : h("span", { class: "badge sev-LOW" }, "not escalated"),
-        inc.correlated ? h("span", { class: "badge", style: "color:var(--accent)" }, `correlated · ${inc.indicators} indicators`) : null),
-      h("div", { class: "small muted" }, `${inc.start_ts ?? "?"} → ${inc.end_ts ?? "?"} · max confidence ${inc.confidence}%`)));
-    card.append(h("div", { style: "margin:8px 0" },
-      h("span", { class: "small muted" }, "Entities: "), ...(inc.entities.ips.concat(inc.entities.users).map(e => h("span", { class: "chip mono" }, e))),
-      inc.entities.ips.length + inc.entities.users.length ? null : h("span", { class: "small muted" }, "none"),
-      h("br"), h("span", { class: "small muted" }, "MITRE ATT&CK: "),
-      ...(inc.mitre.length ? inc.mitre.map(m => h("span", { class: "chip", title: m.name }, `${m.id} ${m.name}`)) : [h("span", { class: "small muted" }, "—")])));
+    const window = !inc.start_ts ? "-" : inc.end_ts && inc.end_ts !== inc.start_ts ? `${inc.start_ts} .. ${inc.end_ts}` : inc.start_ts;
+    card.append(h("div", { class: "row" }, h("h2", { style: "margin:0" }, inc.id), sevBadge(inc.severity),
+      h("span", { class: "small muted" }, window),
+      ...inc.entities.ips.concat(inc.entities.users).map(e => h("span", { class: "chip mono" }, e))));
     for (const f of inc.findings) {
-      const fd = h("div", { class: "finding" });
-      fd.append(h("h4", {}, `${f.id} · ${f.category} `, sevBadge(f.severity), " ",
-        h("span", { class: "badge" }, `${f.tier} ${f.confidence}%`), " ",
-        h("span", { class: "badge st-" + f.audit.status }, "audit " + f.audit.status), " ",
-        h("span", { class: "small muted" }, `${f.agent} · ${f.rule} · ${f.domain}` + (f.mitre.length ? " · " + f.mitre.join(", ") : ""))));
-      fd.append(h("div", {}, f.description));
-      for (const reason of f.audit.reasons) fd.append(h("div", { class: "guard" }, "Verifier: " + reason));
-      const ev = f.evidence.map(e => String(e.line).padStart(6) + "  " + e.text).join("\n");
-      fd.append(h("details", {}, h("summary", { class: "small muted" }, `Evidence (${f.evidence.length} of ${f.event_count} line(s))`), h("pre", { class: "evidence mono" }, ev)));
-      card.append(fd);
+      const lines = f.evidence.map(e => String(e.line).padStart(6) + "  " + e.text).join("\n");
+      card.append(h("div", { class: "finding" },
+        h("div", {}, h("b", { class: "mono" }, f.rule), " ", f.description),
+        h("details", {}, h("summary", { class: "small muted" }, `Evidence: ${f.evidence.length} of ${f.event_count} line(s)`), h("pre", { class: "evidence mono" }, lines))));
     }
     return card;
   }
-  // audit table (corrections and rejections first; long lists are truncated)
-  const AUDIT_MAX = 300;
-  const order = { FAIL: 0, CORRECTED: 1, PASS: 2 };
-  const audit = [...r.audit].sort((a, b) => order[a.status] - order[b.status]);
-  const rows = audit.slice(0, AUDIT_MAX).map(a => h("tr", {},
-    h("td", { class: "mono" }, a.finding_id), h("td", {}, a.rule), h("td", {}, a.agent),
-    h("td", {}, h("span", { class: "badge st-" + a.status }, a.status)),
-    h("td", { class: "mono" }, `${a.original_confidence}% → ${a.final_confidence ?? "–"}${a.final_confidence != null ? "%" : ""}`),
-    h("td", { class: "mono" }, `${a.original_severity} → ${a.final_severity ?? "–"}`),
-    h("td", { class: "small" }, a.reasons.join(" ") || "—")));
-  wrap.append(h("div", { class: "panel" }, h("h2", {}, "Verifier audit (hallucination guard)"),
-    h("div", { style: "overflow-x:auto" }, h("table", {}, h("thead", {}, h("tr", {}, ...["finding", "rule", "agent", "status", "confidence", "severity", "reasons"].map(x => h("th", {}, x)))), h("tbody", {}, ...rows))),
-    audit.length > AUDIT_MAX ? h("div", { class: "small muted", style: "margin-top:6px" }, `Showing ${AUDIT_MAX} of ${audit.length} audit records; download the JSON report for all of them.`) : null));
   $("#report").replaceChildren(wrap);
 }
 

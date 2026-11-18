@@ -11,7 +11,6 @@ from . import config as config_mod
 from .agents import (AGENT_ORDER, AnomalyDetector, Coordinator, Normalizer, Relator, SignatureDetector,
                      Verifier, validate_input)
 from .bus import Bus, Observer
-from .report import to_markdown
 
 AGENT_INFO = {
     "coordinator": {"title": "1. Coordinator", "role": "Validates input, detects log type, splits into blocks, "
@@ -65,7 +64,6 @@ async def analyze(data: bytes | str, filename: str = "input.log", cfg: dict | No
     report["summary"].update(lines=report["run"]["lines"], events=norm.get("events", 0))
     report["config"] = cfg
     report["trace"] = bus.trace
-    report["markdown"] = to_markdown(report)
     await bus.emit({"type": "report", "report": report})
     return report
 

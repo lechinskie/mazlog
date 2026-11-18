@@ -1,6 +1,6 @@
 """mazlog command line.
 
-    mazlog analyze FILE [--set PATH=VALUE ...] [--json OUT] [--md OUT] [--trace] [--fail-on-incident]
+    mazlog analyze FILE [--set PATH=VALUE ...] [--json OUT] [--all] [--trace] [--fail-on-incident]
     mazlog config [show | list [FILTER] | get PATH | set PATH=VALUE ... | init]
 
 Exit codes: 0 done, 1 incident detected (only with --fail-on-incident), 2 bad input or configuration.
@@ -54,9 +54,7 @@ def cmd_analyze(args) -> int:
     if not args.quiet:
         print(to_text(rep, args.all), end="")
     if args.json:
-        Path(args.json).write_text(json.dumps({k: v for k, v in rep.items() if k != "markdown"}, indent=2, default=str))
-    if args.md:
-        Path(args.md).write_text(rep["markdown"])
+        Path(args.json).write_text(json.dumps(rep, indent=2, default=str))
     return 1 if args.fail_on_incident and rep["summary"]["incidents_detected"] else 0
 
 
@@ -117,9 +115,8 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--set", action="append", metavar="PATH=VALUE",
                    help="override one setting for this run (repeatable), e.g. --set rules.web_scan_404.threshold=40")
     a.add_argument("--json", metavar="OUT", help="write the full JSON report (findings, audit, trace)")
-    a.add_argument("--md", metavar="OUT", help="write the Markdown report")
     a.add_argument("--all", action="store_true", help="list every incident, not only detected ones")
-    a.add_argument("--quiet", "-q", action="store_true", help="print nothing (use with --json/--md or the exit code)")
+    a.add_argument("--quiet", "-q", action="store_true", help="print nothing (use with --json or the exit code)")
     a.add_argument("--trace", action="store_true", help="print every agent message to stderr")
     a.add_argument("--fail-on-incident", action="store_true", help="exit with 1 when an incident is detected")
     a.set_defaults(func=cmd_analyze)

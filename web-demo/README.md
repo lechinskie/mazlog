@@ -12,6 +12,6 @@ The demo has four tabs:
 
 - **Run**: upload a log or paste lines, then watch the agents exchange messages, with a slider for the message delay.
   - "Add three wrong findings" feeds a fabricated, an overconfident and an out-of-domain finding to the Verifier, so you can see it reject and correct them.
-- **Report**: the incidents, their evidence, the Verifier's audit, and Markdown/JSON downloads.
+- **Report**: the detected incidents, their findings and evidence lines, and the JSON download.
 - **Configuration**: a form over the same settings as `mazlog config list`. Saving it writes `mazlog.config.json`, the same file the command line reads.
 - **Agents & papers**: what each agent does and which paper it is based on.

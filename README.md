@@ -26,32 +26,37 @@ uv venv && uv pip install -e .        # or: python -m venv .venv && .venv/bin/pi
 
 ```bash
 mazlog analyze /var/log/auth.log
-mazlog analyze ssl_access_log --md report.md --json report.json
+mazlog analyze ssl_access_log --json report.json
 zcat access.log.2.gz | mazlog analyze - --name access.log
 ```
 
 Sample output:
 
 ```
-mazlog 0.1.0  access.log  (web, 545 lines, 545 events, 0.0298s)
-findings 19 (18 verified, 1 corrected by the Verifier, 0 rejected)  ->  6 incident(s), 1 detected
+access.log: 1 incident(s) detected, 5 not detected (--all lists them)
 
-INC-001  HIGH      99%  DETECTED  2026-11-17T14:02:00+00:00 .. 2026-11-17T14:25:46+00:00  192.0.2.77
-     SIG-013  Brute Force              CONFIRMED   99%  6 refused web login(s) from 192.0.2.77 on /api/auth/login ...
-     SIG-010  Sensitive Data Exposure  CONFIRMED   97%  2 successful download(s) of sensitive path(s) by 192.0.2.77 ...
-     SIG-012  Large Data Transfer      SUSPICIOUS  62%  1 response(s) of up to 28.2 MB on /admin/export/users.php ...
-     SIG-014  Injection Probing        SUSPICIOUS  80%  12 HTTP 5xx on /admin/services/loadEvents.php for 192.0.2.77 ...
-     ...
+INC-001  HIGH  2026-11-17T14:02:00+00:00 .. 2026-11-17T14:25:46+00:00  192.0.2.77
+  web_login_brute_force: 6 refused web login(s) from 192.0.2.77 on /api/auth/login (peak 6 in 60s), followed by 1 successful login(s).
+    lines 29, 32-35, 37-38
+    29: 192.0.2.77 - - [17/Nov/2026:14:02:00 +0000] "POST /api/auth/login HTTP/1.1" 422 120 "-" "curl/8.4.0"
+    32: 192.0.2.77 - - [17/Nov/2026:14:02:03 +0000] "POST /api/auth/login HTTP/1.1" 422 120 "-" "curl/8.4.0"
+    38: 192.0.2.77 - - [17/Nov/2026:14:02:26 +0000] "POST /api/auth/login HTTP/1.1" 200 640 "-" "curl/8.4.0"
+  web_sensitive_file: 2 successful download(s) of sensitive path(s) by 192.0.2.77 (94.2 MB): /.env, /storage/logs/laravel.log.
+    85: 192.0.2.77 - - [17/Nov/2026:14:05:00 +0000] "GET /.env HTTP/1.1" 200 3314 "-" "curl/8.4.0"
+    88: 192.0.2.77 - - [17/Nov/2026:14:05:04 +0000] "GET /storage/logs/laravel.log HTTP/1.1" 200 98807795 "-" "curl/8.4.0"
+  ...
 ```
 
-- An incident is **DETECTED** when its severity is HIGH or CRITICAL and the Verifier did not reject any of its findings.
-- By default only detected incidents are listed. Use `--all` to see the rest, or read the full `--md` / `--json` report.
-- The JSON report contains every finding, the evidence lines (with line numbers), the Verifier's audit, the
-  MITRE ATT&CK techniques and the full message trace between the agents.
+- Each incident shows its severity, time window, the IPs and accounts involved, and one entry per finding:
+  the rule, what happened, and the log lines it is based on (line number and text).
+- An incident is **detected** when its severity is HIGH or CRITICAL and the Verifier did not reject any of
+  its findings. Only detected incidents are listed; `--all` lists the others too.
+- `--json FILE` writes the complete report: every incident and finding, all evidence lines, the Verifier's
+  audit, the MITRE ATT&CK techniques and the messages exchanged by the agents.
 
 | Option | Effect |
 |---|---|
-| `--md FILE` / `--json FILE` | write the full report |
+| `--json FILE` | write the complete report as JSON |
 | `--set PATH=VALUE` | override a setting for this run only (repeatable) |
 | `--all` | list every incident, not only detected ones |
 | `-q` | print nothing |
@@ -66,8 +71,8 @@ Exit codes:
 Example for a nightly job:
 
 ```bash
-mazlog analyze /var/log/auth.log -q --md /srv/reports/auth-$(date +%F).md --fail-on-incident \
-  || mail -s "mazlog: incident on $(hostname)" secops@example.org < /srv/reports/auth-$(date +%F).md
+mazlog analyze /var/log/auth.log --json /srv/reports/auth-$(date +%F).json --fail-on-incident > /tmp/mazlog.txt \
+  || mail -s "mazlog: incident on $(hostname)" secops@example.org < /tmp/mazlog.txt
 ```
 
 ## Configure

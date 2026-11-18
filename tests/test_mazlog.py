@@ -10,7 +10,7 @@ from mazlog.agents import Agent, InputError, validate_input
 from mazlog.bus import REQUEST, Bus
 from mazlog.cli import main as cli
 from mazlog.pipeline import analyze_sync
-from mazlog.report import to_markdown, to_text
+from mazlog.report import to_text
 from scenarios import evaluate_dir, generate
 
 ORIG = ["line one", "Nov 17 02:10:05 web01 sshd[1]: Failed password for root from 1.2.3.4 port 1 ssh2"]
@@ -236,25 +236,21 @@ def test_config_changes_behaviour(samples):
 
 
 # ------------------------------------------------------------------ reports
-def test_reports_list_incidents_with_evidence(samples):
+def test_terminal_report_centres_on_incidents(samples):
     rep = analyze_sync((samples / "web_attack.log").read_text(), "web_attack.log", extra_findings=fabricated)
-    md, text = rep["markdown"], to_text(rep)
-    inc = rep["incidents"][0]
+    text = to_text(rep)
+    inc, other = rep["incidents"][0], rep["incidents"][-1]
     finding = inc["findings"][0]
     line = finding["evidence"][0]
-    assert "| Incident | Severity | Confidence | Detected | Time window | Entities | Rules |" in md
-    assert f"## {inc['id']}" in md and f"### {finding['id']} {finding['rule']}" in md
-    assert f"{line['line']:>6}: {line['text']}" in md
-    assert f"- Time range: {rep['run']['start_ts']} .. {rep['run']['end_ts']}" in md
-    assert "## Rejected by the Verifier" in md and "Rejected by the Verifier:" in text
-    reasons = [r for a in rep["audit"] if a["status"] == "CORRECTED" for r in a["reasons"]]
-    assert reasons and md.count("Verifier: ") == len(reasons) and all(f"Verifier: {r}" in to_text(rep, show_all=True) for r in reasons)
-    assert rep["narrative"] not in md and rep["narrative"] not in text
-    assert inc["id"] in text and rep["incidents"][-1]["id"] not in text
-    assert rep["incidents"][-1]["id"] in to_text(rep, show_all=True)
-    assert "recommend" not in json.dumps(rep).lower()
-    llm = {**rep, "narrative": "Written by the model.", "narrative_source": "llm:test"}
-    assert "Written by the model." in to_markdown(llm) and "Written by the model." in to_text(llm)
+    assert text.startswith("web_attack.log: 1 incident(s) detected, ")
+    assert f"{inc['id']}  {inc['severity']}  {inc['start_ts']} .. {inc['end_ts']}  192.0.2.77\n" in text
+    assert f"  {finding['rule']}: {finding['description']}\n" in text
+    assert "    lines 29, 32-35, 37-38\n" in text and f"    {line['line']}: {line['text']}\n" in text
+    assert "Verifier rejected 2 finding(s): T-1, T-3\n" in text
+    assert rep["narrative"] not in text and other["id"] not in text
+    assert f"{other['id']}  {other['severity']}" in to_text(rep, show_all=True)
+    assert "markdown" not in rep and "recommend" not in json.dumps(rep).lower()
+    assert "Written by the model." in to_text({**rep, "narrative": "Written by the model.", "narrative_source": "llm:test"})
 
 
 # ------------------------------------------------------------------ command line
