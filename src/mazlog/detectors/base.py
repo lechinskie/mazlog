@@ -99,7 +99,6 @@ class Context:
             "event_count": total if total is not None else len(all_evs),
             "description": description,
             "evidence": [{"line": e["line"], "text": e["raw"]} for e in ev_lines],
-            "recommendation": g.recommendation(rule.id, tier, ips_l, users_l),
         }
 
 

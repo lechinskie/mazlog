@@ -80,8 +80,6 @@ def build_incidents(findings: list[dict], cfg: dict) -> list[dict]:
             "end_ts": max((f["last_ts"] for f in grp if f["last_ts"]), default=None,
                           key=lambda s: s or ""),
             "findings": grp,
-            "recommendations": list(dict.fromkeys(f["recommendation"] for f in sorted(
-                grp, key=lambda f: (-g.SEVERITY_ORDER.index(f["severity"]), -f["confidence"])))),
         })
     # detected first, then severity, then how many different rules agree (correlation), then confidence
     incidents.sort(key=lambda i: (not i["incident_detected"], -g.SEVERITY_ORDER.index(i["severity"]),
@@ -150,7 +148,7 @@ def to_markdown(rep: dict) -> str:
             L.append("  ```")
             L += [f"  {e['line']:>6}: {e['text']}" for e in f["evidence"]]
             L.append("  ```")
-        L += ["", "### Recommended actions", ""] + [f"- {r}" for r in inc["recommendations"]] + [""]
+        L.append("")
     rej = [a for a in rep["audit"] if a["status"] == "FAIL"]
     if rej:
         L += ["## Rejected by the Verifier", ""] + [f"- {a['finding_id']} ({a['rule']}): {'; '.join(a['reasons'])}" for a in rej] + [""]

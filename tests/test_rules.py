@@ -19,15 +19,12 @@ VALID = (RULES_DIR / "web" / "web_scan_404.toml").read_text()
 
 def test_builtin_rules_are_consistent():
     assert len(RULES) == len(list(RULES_DIR.glob("*/*.toml"))) >= 18
-    known = {(rule, tier) for rule, tier in g.RECOMMENDATIONS}
     for rule in RULES.values():
         assert set(rule.techniques) <= set(g.MITRE), rule.id
-        assert any(r == rule.id for r, _ in known), f"{rule.id} has no recommendation"
         assert f"rules.{rule.id}.enabled" in C.FIELDS
         for p in DETECTORS[rule.detector].params:
             assert p.type in C.TYPES
             assert C.FIELDS[f"rules.{rule.id}.{p.name}"].default == rule.params[p.name]
-    assert {r for r, _ in known} <= set(RULES)
 
 
 def write(tmp_path, text, logsource="web", name="web_scan_404"):

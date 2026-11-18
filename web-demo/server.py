@@ -44,7 +44,7 @@ def faulty_findings(events: list[dict]) -> list[dict]:
     e = events[0]
     base = dict(agent="signatures", mitre=[], entities={"ips": ["6.6.6.6"], "users": []},
                 first_epoch=e["epoch"], last_epoch=e["epoch"], first_ts=e["timestamp"],
-                last_ts=e["timestamp"], event_count=1, recommendation="(injected demo finding)", injected=True)
+                last_ts=e["timestamp"], event_count=1, injected=True)
     return [
         {**base, "id": "DEMO-001", "rule": "injected_hallucination", "category": "Brute Force",
          "domain": g.SECURITY, "tier": g.CONFIRMED, "severity": "HIGH", "confidence": 97,

@@ -464,7 +464,6 @@ function renderReport(r) {
       fd.append(h("details", {}, h("summary", { class: "small muted" }, `Evidence (${f.evidence.length} of ${f.event_count} line(s))`), h("pre", { class: "evidence mono" }, ev)));
       card.append(fd);
     }
-    card.append(h("div", { class: "finding" }, h("b", {}, "Recommended actions"), h("ul", {}, ...inc.recommendations.map(x => h("li", {}, x)))));
     return card;
   }
   // audit table (corrections and rejections first; long lists are truncated)

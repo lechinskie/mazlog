@@ -158,7 +158,7 @@ def fabricated(events):
     e = events[0]
     base = dict(agent="signatures", mitre=[], entities={"ips": ["6.6.6.6"], "users": []}, category="Brute Force",
                 first_epoch=e["epoch"], last_epoch=e["epoch"], first_ts=e["timestamp"], last_ts=e["timestamp"],
-                event_count=1, recommendation="-", domain=g.SECURITY, description="test")
+                event_count=1, domain=g.SECURITY, description="test")
     return [
         {**base, "id": "T-1", "rule": "fake", "tier": g.CONFIRMED, "severity": "HIGH", "confidence": 97,
          "evidence": [{"line": e["line"], "text": "Accepted password for root from 6.6.6.6 port 22 ssh2"}]},

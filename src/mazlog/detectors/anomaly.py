@@ -30,7 +30,6 @@ def _finding(ctx: Context, rule, category: str, evs: list[dict], z: float, descr
         "event_count": len(evs), "z_score": round(z, 2),
         "description": description,
         "evidence": [{"line": e["line"], "text": e["raw"]} for e in shown],
-        "recommendation": g.recommendation(rule.id, g.SUSPICIOUS, ips, users),
     }
 
 

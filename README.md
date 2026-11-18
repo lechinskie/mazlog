@@ -1,8 +1,7 @@
 # mazlog
 
 A multi-agent security log analyzer. Give it a log file. It reports what happened, which IPs and
-accounts were involved, how sure it is, and what to do next. Every claim in the report quotes the
-log lines it is based on.
+accounts were involved and how sure it is. Every claim in the report quotes the log lines it is based on.
 
 It is based on Hmimou et al. (IEEE Access, 2025) and Le et al. (iCMR 2026). Both papers are in `papers/`.
 
