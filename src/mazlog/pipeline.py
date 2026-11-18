@@ -35,8 +35,9 @@ async def analyze(data: bytes | str, filename: str = "input.log", cfg: dict | No
 
     observer        async/sync callable receiving every bus event (messages, agent states, report)
     delay_ms        artificial pause per message, for live visualisation
-    extra_findings  callable(events) -> findings appended to the Signature agent's output; lets tests and
-                    demos feed deliberately wrong findings to the Verifier
+    extra_findings  callable(events) -> findings appended to the Signature agent's output, where events
+                    holds the first event of the log as a dict; lets tests and demos feed deliberately
+                    wrong findings to the Verifier
     """
     cfg = config_mod.validate(cfg or {})
     text = validate_input(data, filename, cfg)

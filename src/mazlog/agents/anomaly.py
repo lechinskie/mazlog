@@ -20,7 +20,7 @@ class AnomalyDetector(Agent):
     async def handle(self, msg: Message) -> None:
         c = msg.content
         if c["type"] == "events":
-            self.events.extend(e for e in c["events"] if e.get("epoch") is not None)
+            self.events.extend(e for e in c["events"] if e.epoch is not None)
             await self.set_state("working", f"{len(self.events)} events in windows")
         elif c["type"] == "end":
             await self.set_state("working", f"z-scores over {len(self.events)} events")

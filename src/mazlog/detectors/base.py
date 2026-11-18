@@ -10,7 +10,6 @@ import re
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Any, Callable, Iterable
-from urllib.parse import unquote_plus
 
 from .. import governance as g
 
@@ -52,11 +51,11 @@ class Context:
 
     @cached_property
     def timed(self) -> list[dict]:
-        return sorted((e for e in self.events if e.get("epoch") is not None), key=lambda e: (e["epoch"], e["line"]))
+        return sorted((e for e in self.events if e.epoch is not None), key=lambda e: (e.epoch, e.line))
 
     @cached_property
     def web(self) -> list[dict]:
-        return [e for e in self.timed if e["event_type"] == "http_request"]
+        return [e for e in self.timed if e.event_type == "http_request"]
 
     @cached_property
     def fallback_sizes(self) -> set[int]:
@@ -66,8 +65,8 @@ class Context:
             return set()
         paths_by_size: dict[int, set[str]] = {}
         for e in self.web:
-            if 200 <= e["extra"]["status"] < 300 and e["extra"].get("size", 0) > 0:
-                paths_by_size.setdefault(e["extra"]["size"], set()).add(url_path(e))
+            if 200 <= e.status < 300 and e.size > 0:
+                paths_by_size.setdefault(e.size, set()).add(e.url_path)
         return {size for size, paths in paths_by_size.items() if len(paths) >= s["fallback_min_paths"]}
 
     def next_id(self, prefix: str) -> str:
@@ -81,11 +80,11 @@ class Context:
         """Build a finding. `evs` are cut to the evidence limit; `extra_evidence` lines are always kept."""
         extra_evidence = extra_evidence or []
         head = evs[: max(1, self.max_evidence - len(extra_evidence))]
-        ev_lines = sorted({e["line"]: e for e in head + extra_evidence}.values(), key=lambda e: e["line"])
+        ev_lines = sorted({e.line: e for e in head + extra_evidence}.values(), key=lambda e: e.line)
         all_evs = evs + extra_evidence
         ips_l = sorted({i for i in ips if i})
         users_l = sorted({u for u in users if u})
-        stamps = sorted((e["epoch"], e["timestamp"]) for e in all_evs if e.get("epoch") is not None)
+        stamps = sorted((e.epoch, e.timestamp) for e in all_evs if e.epoch is not None)
         return {
             "id": self.next_id("SIG"), "agent": self.agent, "rule": rule.id, "category": category,
             "domain": domain, "tier": tier,
@@ -97,20 +96,15 @@ class Context:
             "first_ts": stamps[0][1] if stamps else None, "last_ts": stamps[-1][1] if stamps else None,
             "event_count": total if total is not None else len(all_evs),
             "description": description,
-            "evidence": [{"line": e["line"], "text": e["raw"]} for e in ev_lines],
+            "evidence": [{"line": e.line, "text": e.raw} for e in ev_lines],
         }
-
-
-def url_path(e: dict) -> str:
-    """Decoded URL path of an http_request event, without the query string."""
-    return unquote_plus((e["extra"].get("path") or "").split("?")[0])
 
 
 def clusters(events: list[dict], gap: float) -> Iterable[list[dict]]:
     """Split time-sorted events where the gap between consecutive events exceeds `gap`."""
     cur: list[dict] = []
     for ev in events:
-        if cur and ev["epoch"] - cur[-1]["epoch"] > gap:
+        if cur and ev.epoch - cur[-1].epoch > gap:
             yield cur
             cur = []
         cur.append(ev)
@@ -121,7 +115,7 @@ def clusters(events: list[dict], gap: float) -> Iterable[list[dict]]:
 def max_in_window(events: list[dict], window: float) -> int:
     best, j = 0, 0
     for i, ev in enumerate(events):
-        while ev["epoch"] - events[j]["epoch"] > window:
+        while ev.epoch - events[j].epoch > window:
             j += 1
         best = max(best, i - j + 1)
     return best

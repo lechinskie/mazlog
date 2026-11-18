@@ -21,20 +21,20 @@ MIN_EVENTS = Param("min_events", "int", "Min events", "Events a flagged window o
 
 def _finding(ctx: Context, rule, category: str, evs: list[dict], z: float, thr: float, description: str,
              ips: list) -> dict:
-    shown = sorted(evs, key=lambda e: e["line"])[:ctx.max_evidence]
+    shown = sorted(evs, key=lambda e: e.line)[:ctx.max_evidence]
     ips = sorted({i for i in ips if i})
-    users = sorted({e["user"] for e in evs if e.get("user")})
+    users = sorted({e.user for e in evs if e.user})
     return {
         "id": ctx.next_id("ANO"), "agent": ctx.agent, "rule": rule.id, "category": category,
         "domain": g.SECURITY, "tier": g.SUSPICIOUS, "severity": g.TIER_SEVERITY[g.SUSPICIOUS],
         "confidence": int(min(99, 60 + 5 * (z - thr) + 2 * math.log2(max(2, len(evs))))),
         "mitre": [], "entities": {"ips": ips, "users": users},
-        "first_epoch": min(e["epoch"] for e in evs), "last_epoch": max(e["epoch"] for e in evs),
-        "first_ts": min(evs, key=lambda e: e["epoch"])["timestamp"],
-        "last_ts": max(evs, key=lambda e: e["epoch"])["timestamp"],
+        "first_epoch": min(e.epoch for e in evs), "last_epoch": max(e.epoch for e in evs),
+        "first_ts": min(evs, key=lambda e: e.epoch).timestamp,
+        "last_ts": max(evs, key=lambda e: e.epoch).timestamp,
         "event_count": len(evs), "z_score": round(z, 2),
         "description": description,
-        "evidence": [{"line": e["line"], "text": e["raw"]} for e in shown],
+        "evidence": [{"line": e.line, "text": e.raw} for e in shown],
     }
 
 
@@ -52,7 +52,7 @@ def rate_zscore(ctx: Context, rule, p: dict) -> list[dict]:
         return []
     buckets: dict[int, list[dict]] = defaultdict(list)
     for e in ctx.events:
-        buckets[int(e["epoch"] // win)].append(e)
+        buckets[int(e.epoch // win)].append(e)
     lo, hi = min(buckets), max(buckets)
     n_windows = hi - lo + 1
     if n_windows < min_n or n_windows > 5_000_000:
@@ -73,10 +73,10 @@ def rate_zscore(ctx: Context, rule, p: dict) -> list[dict]:
     for run in runs:
         evs = [e for i in run for e in buckets[i]]
         z = max((len(buckets[i]) - mean) / sd for i in run)
-        top = Counter(e["source_ip"] for e in evs if e["source_ip"]).most_common(1)
+        top = Counter(e.source_ip for e in evs if e.source_ip).most_common(1)
         ip, ip_n = top[0] if top else (None, 0)
         dominant = ip if ip and ip_n >= 0.5 * len(evs) else None
-        shown = [e for e in evs if e["source_ip"] == dominant] if dominant else evs
+        shown = [e for e in evs if e.source_ip == dominant] if dominant else evs
         out.append(_finding(
             ctx, rule, "Anomalous Volume", shown, z, thr,
             f"{len(evs)} events in {len(run) * win}s vs. mean {mean:.1f} per {win}s window "
@@ -102,8 +102,8 @@ def source_zscore(ctx: Context, rule, p: dict) -> list[dict]:
     thr, min_n, min_ev = p["z_threshold"], p["min_samples"], p["min_events"]
     per_src: dict[str, list[dict]] = defaultdict(list)
     for e in ctx.events:
-        if e["source_ip"]:
-            per_src[e["source_ip"]].append(e)
+        if e.source_ip:
+            per_src[e.source_ip].append(e)
     if len(per_src) < min_n:
         return []
     totals = {ip: len(v) for ip, v in per_src.items()}

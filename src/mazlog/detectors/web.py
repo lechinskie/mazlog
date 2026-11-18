@@ -10,7 +10,7 @@ from collections import defaultdict
 from urllib.parse import unquote_plus
 
 from .. import governance as g
-from .base import Context, Param, clusters, detector, max_in_window, url_path
+from .base import Context, Param, clusters, detector, max_in_window
 
 WINDOW_MAX = 86400
 
@@ -23,8 +23,8 @@ def http_404_burst(ctx: Context, rule, p: dict) -> list[dict]:
     win, thr = p["window_s"], p["threshold"]
     by_ip: dict[str, list[dict]] = defaultdict(list)
     for e in ctx.web:
-        if e["extra"].get("status") == 404:
-            by_ip[e["source_ip"]].append(e)
+        if e.status == 404:
+            by_ip[e.source_ip].append(e)
     out = []
     for ip, evs in by_ip.items():
         for cl in clusters(evs, win):
@@ -53,27 +53,25 @@ def url_payload(ctx: Context, rule, p: dict) -> list[dict]:
     cat = p["category"]
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for e in ctx.web:
-        target = e["extra"].get("path", "") or e["message"]
-        decoded = unquote_plus(unquote_plus(target))
-        if not any(r.search(decoded) for r in patterns):
+        if not any(r.search(e.target) for r in patterns):
             continue
-        status = e["extra"].get("status", 0)
+        status = e.status
         if 200 <= status < 300:
             tier = g.CONFIRMED
         elif status in blocked:
             tier = g.CONTAINED
         else:
             tier = g.SUSPICIOUS
-        groups[(e["source_ip"], tier)].append(e)
+        groups[(e.source_ip, tier)].append(e)
     out = []
     for (ip, tier), evs in groups.items():
-        statuses = sorted({e["extra"]["status"] for e in evs})
+        statuses = sorted({e.status for e in evs})
         outcome = {g.CONFIRMED: "server answered with success", g.CONTAINED: "request was blocked",
                    g.SUSPICIOUS: "no evidence of success"}[tier]
         out.append(ctx.finding(
             rule, category=cat, domain=g.SECURITY, tier=tier, mitre=rule.techniques, evs=evs,
             description=f"{len(evs)} request(s) from {ip} carrying {cat} payloads; HTTP {statuses}: {outcome}.",
-            ips=[ip], users=[e["user"] for e in evs]))
+            ips=[ip], users=[e.user for e in evs]))
     return out
 
 
@@ -84,11 +82,11 @@ def user_agent_substring(ctx: Context, rule, p: dict) -> list[dict]:
     names = [x.lower() for x in p["patterns"]]
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for e in ctx.web:
-        ua = (e["extra"].get("user_agent") or "").lower()
+        ua = e.user_agent.lower()
         if ua:
             tool = next((t for t in names if t in ua), None)
             if tool:
-                groups[(e["source_ip"], tool)].append(e)
+                groups[(e.source_ip, tool)].append(e)
     return [ctx.finding(
         rule, category="Scanning", domain=g.SECURITY, tier=g.SUSPICIOUS,
         mitre=["T1595.002"], evs=evs,
@@ -105,14 +103,14 @@ def served_path_match(ctx: Context, rule, p: dict) -> list[dict]:
     shell_sizes = ctx.fallback_sizes
     groups: dict[str, list[dict]] = defaultdict(list)
     for e in ctx.web:
-        size = e["extra"].get("size", 0)
-        if 200 <= e["extra"]["status"] < 300 and size > 0 and size not in shell_sizes:
-            if any(r.search(url_path(e)) for r in pats):
-                groups[e["source_ip"]].append(e)
+        size = e.size
+        if 200 <= e.status < 300 and size > 0 and size not in shell_sizes:
+            if any(r.search(e.url_path) for r in pats):
+                groups[e.source_ip].append(e)
     out = []
     for ip, evs in groups.items():
-        paths = sorted({url_path(e) for e in evs})
-        total = sum(e["extra"]["size"] for e in evs)
+        paths = sorted({e.url_path for e in evs})
+        total = sum(e.size for e in evs)
         out.append(ctx.finding(
             rule, category="Sensitive Data Exposure", domain=g.SECURITY, tier=g.CONFIRMED,
             mitre=["T1552.001"], evs=evs,
@@ -125,7 +123,7 @@ def served_path_match(ctx: Context, rule, p: dict) -> list[dict]:
 
 def _decoded_params(e: dict) -> list[str]:
     """Query values that are valid base64 of printable text (how many web shells receive commands)."""
-    query = (e["extra"].get("path") or "").partition("?")[2]
+    query = e.path.partition("?")[2]
     out = []
     for part in query.split("&"):
         val = unquote_plus(part.partition("=")[2])
@@ -153,12 +151,12 @@ def script_in_upload_dir(ctx: Context, rule, p: dict) -> list[dict]:
     shell_sizes = ctx.fallback_sizes
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for e in ctx.web:
-        size = e["extra"].get("size", 0)
-        if not 200 <= e["extra"]["status"] < 300 or size in shell_sizes:
+        size = e.size
+        if not 200 <= e.status < 300 or size in shell_sizes:
             continue
-        path = url_path(e)
+        path = e.url_path
         if script.search(path) and any(r.search(path) for r in dirs):
-            groups[(e["source_ip"], path)].append(e)
+            groups[(e.source_ip, path)].append(e)
     out = []
     for (ip, path), evs in groups.items():
         cmds = list(dict.fromkeys(c for e in evs for c in _decoded_params(e)))
@@ -180,23 +178,23 @@ def script_in_upload_dir(ctx: Context, rule, p: dict) -> list[dict]:
 def response_size_outlier(ctx: Context, rule, p: dict) -> list[dict]:
     """The baseline is the path's median size, or the site-wide median below `min_samples` requests."""
     min_n = p["min_samples"]
-    ok = [e for e in ctx.web if 200 <= e["extra"]["status"] < 300]
+    ok = [e for e in ctx.web if 200 <= e.status < 300]
     if not ok:
         return []
     by_path: dict[str, list[int]] = defaultdict(list)
     for e in ok:
-        by_path[url_path(e)].append(e["extra"].get("size", 0))
-    site = statistics.median(e["extra"].get("size", 0) for e in ok)
+        by_path[e.url_path].append(e.size)
+    site = statistics.median(e.size for e in ok)
     base = {path: (statistics.median(v) if len(v) >= min_n else site) for path, v in by_path.items()}
     floor = p["min_mb"] * 1048576
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for e in ok:
-        size, path = e["extra"].get("size", 0), url_path(e)
+        size, path = e.size, e.url_path
         if size >= floor and size >= p["factor"] * max(1, base[path]):
-            groups[(e["source_ip"], path)].append(e)
+            groups[(e.source_ip, path)].append(e)
     out = []
     for (ip, path), evs in groups.items():
-        biggest = max(e["extra"]["size"] for e in evs)
+        biggest = max(e.size for e in evs)
         out.append(ctx.finding(
             rule, category="Large Data Transfer", domain=g.SECURITY, tier=g.SUSPICIOUS,
             mitre=["T1213"], evs=evs,
@@ -222,22 +220,22 @@ def http_login_failure_burst(ctx: Context, rule, p: dict) -> list[dict]:
     fails: dict[str, list[dict]] = defaultdict(list)
     wins: dict[tuple, list[dict]] = defaultdict(list)
     for e in ctx.web:
-        if e["extra"].get("method") != "POST" or not any(r.search(url_path(e)) for r in pats):
+        if e.method != "POST" or not any(r.search(e.url_path) for r in pats):
             continue
-        if e["extra"]["status"] in fail_st:
-            fails[e["source_ip"]].append(e)
-        elif 200 <= e["extra"]["status"] < 300:
-            wins[(e["source_ip"], url_path(e))].append(e)
+        if e.status in fail_st:
+            fails[e.source_ip].append(e)
+        elif 200 <= e.status < 300:
+            wins[(e.source_ip, e.url_path)].append(e)
     out = []
     for ip, evs in fails.items():
         for cl in clusters(evs, win):
             peak = max_in_window(cl, win)
             if peak < thr:
                 continue
-            start, end = cl[0]["epoch"], cl[-1]["epoch"]
-            paths = {url_path(e) for e in cl}
+            start, end = cl[0].epoch, cl[-1].epoch
+            paths = {e.url_path for e in cl}
             ok = sorted((x for pth in paths for x in wins.get((ip, pth), [])
-                         if start <= x["epoch"] <= end + win), key=lambda x: x["epoch"])
+                         if start <= x.epoch <= end + win), key=lambda x: x.epoch)
             tier = g.CONFIRMED if ok else g.CONTAINED
             out.append(ctx.finding(
                 rule, category="Brute Force", domain=g.SECURITY, tier=tier,
@@ -258,8 +256,8 @@ def http_5xx_burst(ctx: Context, rule, p: dict) -> list[dict]:
     win, thr = p["window_s"], p["threshold"]
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for e in ctx.web:
-        if e["extra"]["status"] >= 500:
-            groups[(e["source_ip"], url_path(e))].append(e)
+        if e.status >= 500:
+            groups[(e.source_ip, e.url_path)].append(e)
     out = []
     for (ip, path), evs in groups.items():
         for cl in clusters(evs, win):
@@ -280,14 +278,14 @@ def http_5xx_by_path(ctx: Context, rule, p: dict) -> list[dict]:
     endpoint would merge every client that hit it into a single incident."""
     fives: dict[str, list[dict]] = defaultdict(list)
     for e in ctx.events:
-        if e["event_type"] == "http_request" and e["extra"].get("status", 0) >= 500:
-            fives[url_path(e)].append(e)
+        if e.event_type == "http_request" and e.status >= 500:
+            fives[e.url_path].append(e)
     out = []
     for path, evs in fives.items():
-        clients = sorted({e["source_ip"] for e in evs})
+        clients = sorted({e.source_ip for e in evs})
         out.append(ctx.finding(
             rule, category="Server Error", domain=g.APPLICATION, tier=g.PARTIAL, mitre=[], evs=evs,
-            description=f"{len(evs)} HTTP {sorted({e['extra']['status'] for e in evs})} response(s) on {path} "
+            description=f"{len(evs)} HTTP {sorted({e.status for e in evs})} response(s) on {path} "
                         f"from {len(clients)} client(s): {', '.join(clients[:5])}"
                         + (" ..." if len(clients) > 5 else "") + "."))
     return out

@@ -27,7 +27,7 @@ class SignatureDetector(Agent):
             await self.set_state("working", f"matching rules on {len(self.events)} events")
             findings = await asyncio.to_thread(run_rules, self.name, self.events, self.cfg, config.RULES)
             if self.extra_findings:
-                findings += self.extra_findings(self.events)
+                findings += self.extra_findings([e.as_dict() for e in self.events[:1]])
             if findings:
                 await self.send(VERIFIER, INFORM, {"type": "findings", "findings": findings})
             await self.send(VERIFIER, INFORM, {"type": "detector_done", "agent": self.name, "count": len(findings)})
