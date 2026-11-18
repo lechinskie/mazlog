@@ -79,9 +79,10 @@ Settings missing from the file use their defaults, so the file only needs the va
 ```bash
 mazlog config list                     # every setting: current value, default, description, source
 mazlog config list brute_force         # filter
-mazlog config get signatures.web_login.threshold
-mazlog config set signatures.web_login.threshold=10 signatures.off_hours.start=07:00
-mazlog config set 'signatures.unknown_ip.allowlist=["10.0.0.0/8","192.168.0.0/16"]'
+mazlog config get rules.web_login_brute_force.threshold
+mazlog config set rules.web_login_brute_force.threshold=10 rules.auth_off_hours_login.start=07:00
+mazlog config set 'rules.auth_unknown_ip_login.allowlist=["10.0.0.0/8","192.168.0.0/16"]'
+mazlog config set rules.web_scan_404.enabled=false
 mazlog config show                     # the effective settings as JSON
 mazlog config init                     # write every default to the file
 ```
@@ -90,30 +91,83 @@ Values can be written as JSON (numbers, `true`/`false`, lists) or as plain text.
 with a message, for example a threshold of 0, an invalid CIDR, a regex that doesn't compile, or business
 hours that end before they start.
 
+There are two kinds of settings:
+
+- `rules.<rule-id>.enabled` and `rules.<rule-id>.<parameter>`: one group per rule (next section);
+- everything else (`coordinator.*`, `normalizer.*`, `signatures.*`, `anomaly.*`, `verifier.*`, `relator.*`).
+
 The settings you will most likely tune:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `signatures.brute_force.threshold` / `.window_s` | 5 / 60 | SSH failures from one IP that count as brute force |
-| `signatures.web_login.threshold` / `.window_s` | 5 / 60 | the same for refused web logins |
-| `signatures.off_hours.start` / `.end` / `.weekdays` | 08:00 / 18:00 / Mon–Fri | business hours |
-| `signatures.unknown_ip.allowlist` | private ranges | networks that count as known |
-| `signatures.sensitive_files.patterns` | `.env`, `.git/`, `*.sql`, ... | paths that must never be served |
+| `rules.auth_ssh_brute_force.threshold` / `.window_s` | 5 / 60 | SSH failures from one IP that count as brute force |
+| `rules.web_login_brute_force.threshold` / `.window_s` | 5 / 60 | the same for refused web logins |
+| `rules.auth_off_hours_login.start` / `.end` / `.weekdays` | 08:00 / 18:00 / Mon–Fri | business hours |
+| `rules.auth_unknown_ip_login.allowlist` | empty (rule inactive) | networks that count as known |
+| `rules.web_sensitive_file.patterns` | `.env`, `.git/`, `*.sql`, ... | paths that must never be served |
 | `anomaly.z_threshold` | 3.0 | how unusual a spike must be |
 | `relator.correlation_window_s` | 600 | findings closer than this, sharing an IP or user, form one incident |
 | `coordinator.max_file_mb` | 500 | largest accepted file (it needs about 15x the file size in RAM) |
 
+## Rules
+
+Every detection is a rule with a stable id. Each finding in a report names its rule in the `rule` field.
+A rule is one TOML file, `src/mazlog/rules/<logsource>/<id>.toml`, where the logsource is `auth`, `web`,
+`app`, or `any` for rules that work on every log type; the id starts with the logsource.
+
+| Log source | Rules |
+|---|---|
+| auth | `auth_ssh_brute_force`, `auth_sudo_after_failures`, `auth_service_account_escalation`, `auth_off_hours_login`, `auth_unknown_ip_login`, `auth_process_crash` |
+| web | `web_scan_404`, `web_scanner_user_agent`, `web_attack_payload`, `web_sensitive_file`, `web_shell`, `web_large_response`, `web_login_brute_force`, `web_error_burst`, `web_server_error` |
+| app | `app_exception` |
+| any | `any_rate_spike`, `any_source_outlier` |
+
+A rule file:
+
+```toml
+id = "web_scan_404"
+title = "Web scanning (404 burst)"
+status = "stable"                      # stable | test | experimental
+description = "Many 404 responses for one IP: content discovery or scanning without a clear payload."
+level = "medium"                       # the highest severity the rule assigns
+tags = ["attack.reconnaissance", "attack.t1595.003"]
+references = ["Le2026 Fig. 9-b"]       # where the definition comes from
+logsource = "web"
+falsepositives = ["Crawlers following broken links"]
+
+[detection]
+detector = "http_404_burst"            # the builtin detector that implements the rule
+threshold = 20                         # default of each parameter of that detector
+window_s = 60
+```
+
+The metadata fields use the Sigma names. The logic of a rule is a detector written in Python
+(`src/mazlog/detectors/`), because most rules count over sliding windows, follow sequences or compare with a
+baseline. A detector declares its parameters with their type and range; the rule file sets their defaults
+and the configuration overrides them:
+
+```bash
+mazlog config list web_scan_404                    # the rule's settings, their defaults and sources
+mazlog config set rules.web_scan_404.threshold=40  # saved to mazlog.config.json
+mazlog analyze access.log --set rules.web_scan_404.threshold=40     # this run only
+```
+
+Rule files are validated when mazlog starts: unknown fields, a missing parameter, a wrong type, a value out
+of range or a regular expression that does not compile stop it with the file name and the reason.
+
 ## How it works
 
-Six agents run concurrently. They talk only through FIPA-ACL style messages (`REQUEST`, `INFORM`,
-`FAILURE`) on an asyncio bus:
+Six agents run concurrently. They talk only through FIPA-ACL messages on an asyncio bus. A message has the
+ACL parameters performative (`REQUEST`, `INFORM` or `FAILURE`), sender, receiver, content, language (`json`),
+ontology (`mazlog-log-analysis`), protocol, conversation id, reply-with and in-reply-to. One analysis is one
+conversation; the Coordinator's requests to the Normalizer follow the `fipa-request` protocol.
 
 | Agent | Role | Based on |
 |---|---|---|
 | 1. Coordinator | validates input, detects the log type, splits the file into blocks, keeps the original lines | Hmimou Task Dispatcher, Le Log Segmenter |
 | 2. Normalizer | parses lines into events (ISO 8601 time, severity, IP, user, line number) | Le Header/Body/Tail Formatters |
-| 3. Signature Detector | known attacks and errors, mapped to MITRE ATT&CK | Hmimou Suricata/RegEx stage, Le Forensic Security Analysis |
-| 4. Anomaly Detector | z-scores over time windows and sources | Hmimou "unusual patterns over time" |
+| 3. Signature Detector | runs the rules: known attacks and errors, mapped to MITRE ATT&CK | Hmimou Suricata/RegEx stage, Le Forensic Security Analysis |
+| 4. Anomaly Detector | runs the statistical rules: z-scores over time windows and sources | Hmimou "unusual patterns over time" |
 | 5. Verifier | checks evidence word for word, caps confidence, enforces domain isolation, aligns severity | Le Hallucination Guard |
 | 6. Relator | correlates findings by entity and time, decides Incident_Detected, writes the report | Hmimou Contextual Recommendation, Le Aggregator + Reporting |
 
@@ -121,7 +175,8 @@ Use from Python:
 
 ```python
 from mazlog.pipeline import analyze_sync
-report = analyze_sync(open("auth.log", "rb").read(), "auth.log", {"signatures": {"brute_force": {"threshold": 10}}})
+cfg = {"rules": {"auth_ssh_brute_force": {"threshold": 10}}}
+report = analyze_sync(open("auth.log", "rb").read(), "auth.log", cfg)
 for inc in report["incidents"]:
     print(inc["id"], inc["severity"], inc["incident_detected"], inc["entities"])
 ```
@@ -130,8 +185,9 @@ for inc in report["incidents"]:
 
 ### Where the security definitions come from
 
-Every setting names its source in `mazlog config list`. `Le2026` and `Hmimou2025` mean the paper defines
-the value. `mazlog` means it is a project default the papers do not specify.
+Every setting names its source in `mazlog config list`, and every rule file names its sources in
+`references`. `Le2026` and `Hmimou2025` mean the paper defines it. `mazlog` means it is a project default
+the papers do not specify.
 
 - **Confidence tiers** (Le Fig. 9-b): CONFIRMED >95%, CONTAINED capped at 92%, SUSPICIOUS 60–84%, LOW <60%.
 - **Verifier** (Le Fig. 13):
@@ -168,9 +224,32 @@ only. If the model is unreachable, the deterministic narrative is kept and the e
 
 ```bash
 uv pip install -e '.[dev]'
-.venv/bin/python -m pytest              # unit + end-to-end tests
+.venv/bin/python -m pytest              # unit, rule, golden and end-to-end tests
 .venv/bin/python tests/scenarios.py     # precision / recall / F1 on the synthetic scenarios
+.venv/bin/python tests/real_datasets.py # scores on the public datasets in datasets/, when present
 ```
+
+```
+src/mazlog/
+  cli.py  config.py  pipeline.py    command line, settings, one analysis run
+  bus.py                            ACL messages and the message bus
+  agents/                           the six agents
+  parsers.py                        log lines -> events
+  rules/<logsource>/<id>.toml       the rules
+  detectors/                        the Python logic the rules select
+  governance.py                     confidence tiers and the Verifier's audit
+tests/
+  rules/<rule-id>/<case>.log, .json one fixture directory per rule
+  golden/                           expected results of the synthetic scenarios
+```
+
+- **Rule tests.** `tests/rules/<rule-id>/<case>.log` is analyzed with the `config` of `<case>.json`, and the
+  findings of that rule must equal its `findings`. Every rule needs a case where it fires and one where it
+  stays silent.
+- **Golden tests.** `tests/test_golden.py` compares the detection results on the synthetic scenarios with
+  `tests/golden/*.json`, and on the AIT V2 logs with a local, git-ignored golden when the dataset is present.
+- After an intended change, review the difference and regenerate both with
+  `MAZLOG_UPDATE_GOLDEN=1 .venv/bin/python -m pytest`.
 
 `tests/scenarios.py` generates synthetic logs with ground truth: SSH compromise, web attack, application
 errors, and a benign log. It scores mazlog against them with the metrics of Hmimou Table 4.
