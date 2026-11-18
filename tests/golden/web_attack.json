@@ -1,0 +1,434 @@
+{
+ "summary": {
+  "findings_total": 19,
+  "verified": 18,
+  "corrected": 1,
+  "rejected": 0,
+  "incidents": 6,
+  "incidents_detected": 1
+ },
+ "incidents": [
+  {
+   "rules": [
+    "error_burst",
+    "large_response",
+    "sensitive_file",
+    "web_attack",
+    "web_login_attack"
+   ],
+   "severity": "HIGH",
+   "detected": true,
+   "findings": [
+    {
+     "rule": "web_login_attack",
+     "category": "Brute Force",
+     "tier": "CONFIRMED",
+     "severity": "HIGH",
+     "confidence": 99,
+     "entities": {
+      "ips": [
+       "192.0.2.77"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      29,
+      32,
+      33,
+      34,
+      35,
+      37,
+      38
+     ]
+    },
+    {
+     "rule": "sensitive_file",
+     "category": "Sensitive Data Exposure",
+     "tier": "CONFIRMED",
+     "severity": "HIGH",
+     "confidence": 97,
+     "entities": {
+      "ips": [
+       "192.0.2.77"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      85,
+      88
+     ]
+    },
+    {
+     "rule": "large_response",
+     "category": "Large Data Transfer",
+     "tier": "SUSPICIOUS",
+     "severity": "MEDIUM",
+     "confidence": 62,
+     "entities": {
+      "ips": [
+       "192.0.2.77"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      88
+     ]
+    },
+    {
+     "rule": "large_response",
+     "category": "Large Data Transfer",
+     "tier": "SUSPICIOUS",
+     "severity": "MEDIUM",
+     "confidence": 62,
+     "entities": {
+      "ips": [
+       "192.0.2.77"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      137
+     ]
+    },
+    {
+     "rule": "error_burst",
+     "category": "Injection Probing",
+     "tier": "SUSPICIOUS",
+     "severity": "MEDIUM",
+     "confidence": 80,
+     "entities": {
+      "ips": [
+       "192.0.2.77"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      238,
+      242,
+      245,
+      250,
+      251,
+      253,
+      255,
+      259,
+      262,
+      266
+     ]
+    },
+    {
+     "rule": "web_attack",
+     "category": "SQL Injection",
+     "tier": "SUSPICIOUS",
+     "severity": "MEDIUM",
+     "confidence": 62,
+     "entities": {
+      "ips": [
+       "192.0.2.77"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      462
+     ]
+    },
+    {
+     "rule": "web_attack",
+     "category": "SQL Injection",
+     "tier": "CONTAINED",
+     "severity": "MEDIUM",
+     "confidence": 73,
+     "entities": {
+      "ips": [
+       "192.0.2.77"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      465
+     ]
+    },
+    {
+     "rule": "web_attack",
+     "category": "SQL Injection",
+     "tier": "CONFIRMED",
+     "severity": "HIGH",
+     "confidence": 97,
+     "entities": {
+      "ips": [
+       "192.0.2.77"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      469,
+      471
+     ]
+    }
+   ]
+  },
+  {
+   "rules": [
+    "rate_spike",
+    "scanner_user_agent",
+    "source_outlier",
+    "web_attack",
+    "web_scan"
+   ],
+   "severity": "MEDIUM",
+   "detected": false,
+   "findings": [
+    {
+     "rule": "rate_spike",
+     "category": "Anomalous Volume",
+     "tier": "SUSPICIOUS",
+     "severity": "MEDIUM",
+     "confidence": 81,
+     "entities": {
+      "ips": [
+       "198.51.100.23"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      327,
+      328,
+      329,
+      330,
+      332,
+      333,
+      334,
+      335,
+      336,
+      337
+     ]
+    },
+    {
+     "rule": "source_outlier",
+     "category": "Anomalous Source",
+     "tier": "SUSPICIOUS",
+     "severity": "MEDIUM",
+     "confidence": 73,
+     "entities": {
+      "ips": [
+       "198.51.100.23"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      327,
+      328,
+      329,
+      330,
+      332,
+      333,
+      334,
+      335,
+      336,
+      337
+     ]
+    },
+    {
+     "rule": "web_scan",
+     "category": "Scanning",
+     "tier": "SUSPICIOUS",
+     "severity": "MEDIUM",
+     "confidence": 80,
+     "entities": {
+      "ips": [
+       "198.51.100.23"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      327,
+      328,
+      329,
+      330,
+      332,
+      333,
+      334,
+      335,
+      336,
+      337
+     ]
+    },
+    {
+     "rule": "scanner_user_agent",
+     "category": "Scanning",
+     "tier": "SUSPICIOUS",
+     "severity": "MEDIUM",
+     "confidence": 80,
+     "entities": {
+      "ips": [
+       "198.51.100.23"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      327,
+      328,
+      329,
+      330,
+      332,
+      333,
+      334,
+      335,
+      336,
+      337
+     ]
+    },
+    {
+     "rule": "web_attack",
+     "category": "Path Traversal",
+     "tier": "SUSPICIOUS",
+     "severity": "MEDIUM",
+     "confidence": 62,
+     "entities": {
+      "ips": [
+       "198.51.100.23"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      388
+     ]
+    },
+    {
+     "rule": "web_attack",
+     "category": "XSS",
+     "tier": "SUSPICIOUS",
+     "severity": "MEDIUM",
+     "confidence": 62,
+     "entities": {
+      "ips": [
+       "198.51.100.23"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      389
+     ]
+    }
+   ]
+  },
+  {
+   "rules": [
+    "http_5xx"
+   ],
+   "severity": "MEDIUM",
+   "detected": false,
+   "findings": [
+    {
+     "rule": "http_5xx",
+     "category": "Server Error",
+     "tier": "PARTIAL",
+     "severity": "MEDIUM",
+     "confidence": 74,
+     "entities": {
+      "ips": [],
+      "users": []
+     },
+     "evidence_lines": [
+      238,
+      242,
+      245,
+      250,
+      251,
+      253,
+      255,
+      259,
+      262,
+      266
+     ]
+    }
+   ]
+  },
+  {
+   "rules": [
+    "web_attack"
+   ],
+   "severity": "MEDIUM",
+   "detected": false,
+   "findings": [
+    {
+     "rule": "web_attack",
+     "category": "Path Traversal",
+     "tier": "CONTAINED",
+     "severity": "MEDIUM",
+     "confidence": 73,
+     "entities": {
+      "ips": [
+       "203.0.113.99"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      494
+     ]
+    },
+    {
+     "rule": "web_attack",
+     "category": "Command Injection",
+     "tier": "CONTAINED",
+     "severity": "MEDIUM",
+     "confidence": 73,
+     "entities": {
+      "ips": [
+       "203.0.113.99"
+      ],
+      "users": []
+     },
+     "evidence_lines": [
+      494
+     ]
+    }
+   ]
+  },
+  {
+   "rules": [
+    "http_5xx"
+   ],
+   "severity": "MEDIUM",
+   "detected": false,
+   "findings": [
+    {
+     "rule": "http_5xx",
+     "category": "Server Error",
+     "tier": "PARTIAL",
+     "severity": "MEDIUM",
+     "confidence": 63,
+     "entities": {
+      "ips": [],
+      "users": []
+     },
+     "evidence_lines": [
+      194
+     ]
+    }
+   ]
+  },
+  {
+   "rules": [
+    "http_5xx"
+   ],
+   "severity": "MEDIUM",
+   "detected": false,
+   "findings": [
+    {
+     "rule": "http_5xx",
+     "category": "Server Error",
+     "tier": "PARTIAL",
+     "severity": "MEDIUM",
+     "confidence": 63,
+     "entities": {
+      "ips": [],
+      "users": []
+     },
+     "evidence_lines": [
+      462
+     ]
+    }
+   ]
+  }
+ ]
+}

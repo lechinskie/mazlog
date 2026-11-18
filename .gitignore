@@ -5,3 +5,4 @@ __pycache__/
 mazlog.config.json
 datasets/*
 !datasets/SOURCES.md
+tests/golden/real/

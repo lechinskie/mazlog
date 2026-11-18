@@ -1,0 +1,114 @@
+{
+ "summary": {
+  "findings_total": 4,
+  "verified": 3,
+  "corrected": 1,
+  "rejected": 0,
+  "incidents": 4,
+  "incidents_detected": 3
+ },
+ "incidents": [
+  {
+   "rules": [
+    "app_exception"
+   ],
+   "severity": "CRITICAL",
+   "detected": true,
+   "findings": [
+    {
+     "rule": "app_exception",
+     "category": "Application Error",
+     "tier": "EXPLICIT",
+     "severity": "CRITICAL",
+     "confidence": 92,
+     "entities": {
+      "ips": [],
+      "users": []
+     },
+     "evidence_lines": [
+      93
+     ]
+    }
+   ]
+  },
+  {
+   "rules": [
+    "app_exception"
+   ],
+   "severity": "HIGH",
+   "detected": true,
+   "findings": [
+    {
+     "rule": "app_exception",
+     "category": "Application Error",
+     "tier": "EXPLICIT",
+     "severity": "HIGH",
+     "confidence": 99,
+     "entities": {
+      "ips": [],
+      "users": []
+     },
+     "evidence_lines": [
+      16,
+      17,
+      18,
+      19,
+      20,
+      42,
+      43,
+      44,
+      45,
+      69
+     ]
+    }
+   ]
+  },
+  {
+   "rules": [
+    "app_exception"
+   ],
+   "severity": "HIGH",
+   "detected": true,
+   "findings": [
+    {
+     "rule": "app_exception",
+     "category": "Application Error",
+     "tier": "PARTIAL",
+     "severity": "HIGH",
+     "confidence": 63,
+     "entities": {
+      "ips": [],
+      "users": []
+     },
+     "evidence_lines": [
+      82
+     ]
+    }
+   ]
+  },
+  {
+   "rules": [
+    "app_exception"
+   ],
+   "severity": "MEDIUM",
+   "detected": false,
+   "findings": [
+    {
+     "rule": "app_exception",
+     "category": "Application Error",
+     "tier": "PARTIAL",
+     "severity": "MEDIUM",
+     "confidence": 66,
+     "entities": {
+      "ips": [],
+      "users": []
+     },
+     "evidence_lines": [
+      31,
+      61
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+{
+ "summary": {
+  "findings_total": 0,
+  "verified": 0,
+  "corrected": 0,
+  "rejected": 0,
+  "incidents": 0,
+  "incidents_detected": 0
+ },
+ "incidents": []
+}

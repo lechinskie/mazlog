@@ -1,0 +1,129 @@
+{
+ "summary": {
+  "findings_total": 4,
+  "verified": 3,
+  "corrected": 1,
+  "rejected": 0,
+  "incidents": 1,
+  "incidents_detected": 1
+ },
+ "incidents": [
+  {
+   "rules": [
+    "off_hours_login",
+    "privilege_escalation",
+    "rate_spike",
+    "ssh_brute_force"
+   ],
+   "severity": "HIGH",
+   "detected": true,
+   "findings": [
+    {
+     "rule": "rate_spike",
+     "category": "Anomalous Volume",
+     "tier": "SUSPICIOUS",
+     "severity": "MEDIUM",
+     "confidence": 84,
+     "entities": {
+      "ips": [
+       "203.0.113.45"
+      ],
+      "users": [
+       "admin",
+       "deploy",
+       "oracle",
+       "test"
+      ]
+     },
+     "evidence_lines": [
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+     ]
+    },
+    {
+     "rule": "ssh_brute_force",
+     "category": "Brute Force",
+     "tier": "CONFIRMED",
+     "severity": "HIGH",
+     "confidence": 99,
+     "entities": {
+      "ips": [
+       "203.0.113.45"
+      ],
+      "users": [
+       "admin",
+       "deploy",
+       "oracle",
+       "test"
+      ]
+     },
+     "evidence_lines": [
+      3,
+      4,
+      5,
+      6,
+      8,
+      10,
+      11,
+      12,
+      13,
+      20
+     ]
+    },
+    {
+     "rule": "privilege_escalation",
+     "category": "Privilege Escalation",
+     "tier": "CONFIRMED",
+     "severity": "HIGH",
+     "confidence": 99,
+     "entities": {
+      "ips": [
+       "203.0.113.45"
+      ],
+      "users": [
+       "deploy"
+      ]
+     },
+     "evidence_lines": [
+      11,
+      12,
+      13,
+      16,
+      17,
+      18,
+      19,
+      22,
+      23,
+      24
+     ]
+    },
+    {
+     "rule": "off_hours_login",
+     "category": "Out-of-hours Access",
+     "tier": "SUSPICIOUS",
+     "severity": "MEDIUM",
+     "confidence": 62,
+     "entities": {
+      "ips": [
+       "203.0.113.45"
+      ],
+      "users": [
+       "deploy"
+      ]
+     },
+     "evidence_lines": [
+      20
+     ]
+    }
+   ]
+  }
+ ]
+}
