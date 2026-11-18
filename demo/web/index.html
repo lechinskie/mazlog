@@ -1,0 +1,1076 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mazlog demo</title>
+<style>
+:root {
+  --paper: #fcfcfa;
+  --ink: #1b1b1b;
+  --muted: #5d5b56;
+  --rule: #c9c6bd;
+  --faint: #f1efe8;
+  --accent: #8c1c13;
+  --warn: #7a5200;
+  --serif: Charter, "Bitstream Charter", "Sitka Text", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --mono: "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); }
+body {
+  margin: 0; color: var(--ink); background: var(--paper);
+  font: 17px/1.5 var(--serif);
+  -webkit-font-smoothing: antialiased;
+}
+main { max-width: 1040px; margin: 0 auto; padding: 40px 24px 80px; }
+@media (max-width: 600px) { main { padding: 24px 16px 60px; } body { font-size: 16px; } }
+h1 { font-size: 2rem; font-weight: normal; margin: 0; letter-spacing: -0.01em; }
+.subtitle { margin: 4px 0 0; color: var(--muted); font-style: italic; }
+header { border-bottom: 1.5px solid var(--ink); padding-bottom: 14px; margin-bottom: 8px; }
+h2 { font-size: 1.25rem; font-weight: bold; margin: 40px 0 10px; }
+h2 .num { display: inline-block; width: 1.6em; }
+p { margin: 0 0 12px; }
+.muted { color: var(--muted); }
+.small { font-size: 0.85rem; }
+code, .mono { font-family: var(--mono); font-size: 0.82em; }
+[hidden] { display: none !important; }
+
+/* tabs */
+.tabs { display: flex; gap: 28px; border-bottom: 1px solid var(--rule); margin: 22px 0 0; flex-wrap: wrap; }
+.tab { font: inherit; background: none; border: 0; padding: 6px 0 8px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab:hover { color: var(--ink); }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.tab .count { font-size: 0.8rem; font-family: var(--mono); color: var(--accent); margin-left: 4px; }
+.tab .count.plain { color: var(--muted); }
+
+/* controls */
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin: 6px 0 10px; }
+.field { display: flex; align-items: center; gap: 8px; }
+button, select, .filebtn, input[type=text], input[type=number], input[type=search], input[type=time], textarea {
+  font: inherit; font-size: 0.95rem; color: var(--ink); background: #fff;
+  border: 1px solid var(--ink); border-radius: 2px; padding: 5px 14px;
+}
+button, select, .filebtn { cursor: pointer; }
+button.primary { background: var(--ink); color: var(--paper); }
+button:disabled { opacity: 0.4; cursor: default; }
+button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font-size: inherit; }
+select { padding: 4px 6px; }
+input[type=text], input[type=number], input[type=search], input[type=time] { padding: 4px 8px; border-color: var(--rule); }
+textarea { font: 0.8rem/1.45 var(--mono); padding: 5px 8px; width: 100%; resize: vertical; border-color: var(--rule); }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, .filebtn:focus-visible,
+summary:focus-visible, tr:focus-visible, .tab:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+input[type=checkbox] { accent-color: var(--ink); width: 15px; height: 15px; margin: 0; }
+#fileName { font-family: var(--mono); font-size: 0.85rem; }
+.status { min-height: 1.5em; font-size: 0.92rem; }
+.status.error { color: var(--accent); }
+.bar { height: 3px; background: var(--faint); margin: 6px 0 2px; max-width: 420px; }
+.bar > div { height: 100%; width: 0; background: var(--ink); }
+
+/* figure */
+figure { margin: 6px 0 0; }
+figcaption { font-size: 0.88rem; color: var(--muted); margin-top: 6px; }
+figcaption b { color: var(--ink); font-weight: bold; }
+.figwrap { overflow-x: auto; }
+#flow { min-width: 760px; width: 100%; height: auto; display: block; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: #fff; }
+.box rect { fill: #fff; stroke: var(--ink); stroke-width: 1; }
+.box.working rect { stroke: var(--accent); stroke-width: 2; }
+.box.waiting rect { stroke-dasharray: 4 3; }
+.box.done rect { fill: var(--faint); }
+.box.error rect { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 2 2; }
+.box .title { font: bold 14px var(--serif); fill: var(--ink); }
+.box .state { font: italic 12.5px var(--serif); fill: var(--muted); }
+.box.working .state { fill: var(--accent); }
+.box .detail { font: 11px var(--mono); fill: var(--ink); }
+.box .counts { font: 11px var(--mono); fill: var(--muted); }
+.edge { fill: none; stroke: #8f8c84; stroke-width: 1.1; }
+.edge.ret { stroke-dasharray: 3 3; }
+.edge.hot { stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
+.elabel { font: 10.5px var(--mono); fill: var(--muted); }
+.elabel.hot { fill: var(--accent); font-weight: bold; }
+.pulse { fill: var(--accent); }
+.now { margin: 10px 0 0; padding: 8px 12px; border-left: 2px solid var(--accent); background: #fff; min-height: 2.6em; font-size: 0.95rem; }
+.now .k { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); margin-right: 6px; }
+.rounds { display: grid; grid-template-columns: max-content 1fr max-content; gap: 4px 12px; align-items: center; font-size: 0.85rem; margin-top: 12px; max-width: 560px; }
+.rounds .bar { margin: 0; max-width: none; }
+.roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 8px 28px; margin-top: 16px; font-size: 0.86rem; }
+.roles b { font-weight: bold; }
+.roles .paper { color: var(--muted); font-style: italic; }
+
+/* tables */
+.tablewrap { overflow: auto; border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); background: #fff; }
+table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+th, td { text-align: left; padding: 4px 10px; vertical-align: top; }
+thead th { font-weight: bold; border-bottom: 0.75px solid var(--ink); position: sticky; top: 0; background: #fff; white-space: nowrap; }
+tbody tr + tr td { border-top: 1px solid var(--faint); }
+td.mono { white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+#msgs { max-height: 380px; }
+tr.click { cursor: pointer; }
+tr.click:hover td { background: var(--faint); }
+tr.sel td { background: #f5e9e7; }
+.perf { font-family: var(--mono); font-size: 0.78rem; }
+.perf.REQUEST { color: var(--ink); }
+.perf.INFORM { color: var(--muted); }
+.perf.FAILURE { color: var(--accent); font-weight: bold; }
+.caption { font-size: 0.88rem; color: var(--muted); margin: 0 0 6px; }
+.caption b { color: var(--ink); }
+.msgarea { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; }
+@media (max-width: 820px) { .msgarea { grid-template-columns: minmax(0, 1fr); } }
+.detail { background: #fff; border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); padding: 8px 12px; font-size: 0.85rem; max-height: 410px; overflow: auto; }
+.detail dl { display: grid; grid-template-columns: max-content 1fr; gap: 1px 12px; margin: 0 0 8px; }
+.detail dt { color: var(--muted); font-family: var(--mono); font-size: 0.78rem; }
+.detail dd { margin: 0; font-family: var(--mono); font-size: 0.78rem; word-break: break-all; }
+pre { font: 12px/1.45 var(--mono); margin: 0; white-space: pre-wrap; word-break: break-all; }
+
+.pass { color: var(--ink); }
+.corrected { color: var(--warn); font-style: italic; }
+.fail { color: var(--accent); font-weight: bold; }
+
+/* results */
+.summary { font-size: 1rem; }
+.numbers { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); background: #fff; margin: 4px 0 10px; }
+@media (max-width: 760px) { .numbers { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.numbers > div { padding: 8px 12px; }
+.numbers > div + div { border-left: 1px solid var(--faint); }
+.numbers .v { font-size: 1.5rem; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.numbers .l { font-size: 0.78rem; color: var(--muted); }
+.numbers .alert .v { color: var(--accent); font-weight: bold; }
+.sev { font-variant: small-caps; text-transform: lowercase; letter-spacing: 0.04em; font-weight: bold; }
+.sev.CRITICAL, .sev.HIGH { color: var(--accent); }
+.tag { font-size: 0.78rem; font-variant: small-caps; letter-spacing: 0.05em; border: 1px solid currentColor; padding: 0 5px; border-radius: 2px; white-space: nowrap; }
+.tag.det { color: var(--accent); }
+.tag.nodet { color: var(--muted); }
+#timeline { overflow-x: auto; background: #fff; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 8px 10px; }
+#timeline svg { display: block; }
+.tl-axis { font: 10.5px var(--mono); fill: var(--muted); }
+.tl-grid { stroke: var(--faint); }
+.tl-id { font: 11px var(--mono); fill: var(--ink); cursor: pointer; }
+.tl-bar { cursor: pointer; }
+.charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; background: #fff; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 12px 14px; }
+@media (max-width: 820px) { .charts { grid-template-columns: minmax(0, 1fr); } }
+.charts h3 { font-size: 0.85rem; font-weight: bold; margin: 0 0 6px; }
+.charts h3:not(:first-child) { margin-top: 12px; }
+.bars { display: grid; grid-template-columns: minmax(0, max-content) minmax(40px, 1fr) max-content; gap: 3px 8px; align-items: center; font-size: 0.8rem; }
+.bars .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; font-family: var(--mono); font-size: 0.75rem; }
+.bars .track { height: 8px; background: var(--faint); }
+.bars .fill { height: 100%; background: var(--ink); }
+.bars .fill.red { background: var(--accent); }
+.bars .fill.grey { background: #9b978d; }
+.bars .n { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); text-align: right; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 0 0 8px; font-size: 0.9rem; }
+.incdetail td { background: var(--paper); padding: 10px 14px 12px; }
+.facts { font-size: 0.85rem; margin-bottom: 6px; }
+.facts span { margin-right: 18px; }
+.facts i { color: var(--muted); }
+.inc ol { margin: 6px 0 0; padding-left: 22px; font-size: 0.9rem; }
+.inc li { margin-bottom: 6px; }
+.inc li .rule { font-family: var(--mono); font-size: 0.8rem; }
+details summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; }
+.ev { background: #fff; border-left: 2px solid var(--rule); padding: 4px 8px; margin-top: 4px; overflow-x: auto; }
+.ev pre { white-space: pre; word-break: normal; font-size: 11.5px; }
+.ev .ln { color: var(--muted); display: inline-block; min-width: 4.5em; }
+.empty { color: var(--muted); font-style: italic; font-size: 0.92rem; }
+
+/* configuration */
+.cfgactions { position: sticky; top: 0; z-index: 2; background: var(--paper); padding: 10px 0; border-bottom: 1px solid var(--rule); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.cfgactions .msg { flex: 1 1 300px; font-size: 0.9rem; }
+.cfgactions .msg.error { color: var(--accent); }
+.cfgtoc { font-size: 0.88rem; columns: 3 220px; column-gap: 28px; margin: 10px 0 0; padding: 0; list-style: none; }
+.cfgtoc li { break-inside: avoid; }
+.cfgtoc .grp { font-weight: bold; margin-top: 6px; }
+.cfgtoc a { color: var(--ink); }
+.cfgtoc a.off { color: var(--muted); text-decoration: line-through; }
+.cfgtoc .c { font-family: var(--mono); font-size: 0.75rem; color: var(--accent); }
+.cfgsec { scroll-margin-top: 70px; }
+.cfgsec h3 { font-size: 1.05rem; margin: 30px 0 4px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.cfgsec h3 .mono { font-weight: normal; color: var(--muted); }
+.cfgsec .desc { font-size: 0.88rem; color: var(--muted); margin: 0 0 6px; }
+.cfgsec.off .tablewrap { opacity: 0.5; }
+.cfgtable td { padding: 7px 10px; }
+.cfgtable td:first-child { width: 48%; }
+.cfgtable .name { font-weight: bold; }
+.cfgtable .path { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); word-break: break-all; }
+.cfgtable .help { font-size: 0.8rem; color: var(--muted); }
+.cfgtable input[type=number], .cfgtable input[type=text], .cfgtable input[type=time] { width: 100%; }
+.cfgtable tr.changed td:first-child .name::after { content: " (changed)"; font-weight: normal; font-style: italic; color: var(--accent); font-size: 0.8rem; }
+.cfgtable .dflt { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+.switch { display: inline-flex; gap: 6px; align-items: center; font-size: 0.88rem; font-weight: normal; }
+@media (max-width: 640px) { .cfgtable td:first-child { width: auto; } .cfgtable tr { display: grid; } }
+footer { margin-top: 56px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 0.82rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>mazlog</h1>
+  <p class="subtitle">A multi-agent system for security log analysis — interactive demonstration</p>
+</header>
+
+<p>Six agents analyse a log together. They share no memory and talk only by sending FIPA-ACL messages
+to one another. Choose a log file and watch each message as it is sent, what each agent is doing, and
+how the findings become incidents.</p>
+
+<nav class="tabs" role="tablist">
+  <button class="tab" role="tab" data-view="run" aria-controls="view-run">Analysis</button>
+  <button class="tab" role="tab" data-view="results" aria-controls="view-results">Results<span class="count" id="resCount" hidden></span></button>
+  <button class="tab" role="tab" data-view="config" aria-controls="view-config">Configuration<span class="count plain" id="cfgCount" hidden></span></button>
+</nav>
+
+<!-- ============ ANALYSIS ============ -->
+<section id="view-run" role="tabpanel">
+<h2><span class="num">1</span>Input</h2>
+<div class="controls">
+  <div class="field">
+    <input type="file" id="file">
+    <label for="file" class="filebtn" tabindex="0">Choose log file…</label>
+    <span id="fileName" class="muted">no file chosen</span>
+  </div>
+  <label class="field small"><input type="checkbox" id="inject"> add three fake findings, to see the Verifier catch them</label>
+</div>
+<div class="controls">
+  <label class="field">Pace
+    <select id="pace">
+      <option value="live">real time</option>
+      <option value="slow">slowed down</option>
+      <option value="step">step by step</option>
+    </select>
+  </label>
+  <div class="field">
+    <button class="primary" id="run" disabled>Analyse</button>
+    <button id="next" hidden>Next message</button>
+    <button id="stop" disabled>Stop</button>
+  </div>
+  <span class="small muted" id="settingsNote"></span>
+</div>
+<div class="bar" id="upbar" hidden><div></div></div>
+<div class="status" id="status" role="status" aria-live="polite"></div>
+
+<h2><span class="num">2</span>Agents</h2>
+<figure>
+  <div class="figwrap"><svg id="flow" viewBox="0 0 1000 300" role="img" aria-label="The six agents and the messages between them">
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#8f8c84"/></marker>
+      <marker id="ahHot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#8c1c13"/></marker>
+    </defs>
+    <g id="edges"></g>
+    <g id="boxes"></g>
+    <g id="pulses"></g>
+  </svg></div>
+  <figcaption><b>Figure 1.</b> The agents and the paths their messages take. Each arrow is labelled with the
+  number of messages sent along it; the latest message is drawn in red. Dashed arrows are replies to the
+  Coordinator. A red outline marks an agent that is working, a dashed outline one that is waiting, and grey
+  fill one that has finished.</figcaption>
+</figure>
+<div class="now" id="now"><span class="muted">No messages yet.</span></div>
+<div class="rounds" id="rounds">
+  <span>Profile round</span><div class="bar"><div id="pbar"></div></div><span id="ptext" class="mono">–</span>
+  <span>Detection round</span><div class="bar"><div id="dbar"></div></div><span id="dtext" class="mono">–</span>
+</div>
+<div class="roles" id="roles"></div>
+
+<h2><span class="num">3</span>Messages</h2>
+<div class="msgarea">
+  <div>
+    <p class="caption"><b>Table 1.</b> Messages in the order they were sent; t is the time since the first one.
+      <label class="field" style="display:inline-flex;margin-left:6px">Agent
+        <select id="filter"><option value="">all</option></select></label></p>
+    <div class="tablewrap" id="msgs">
+      <table>
+        <thead><tr><th class="num">#</th><th class="num">t (ms)</th><th>Performative</th><th>From → To</th><th>Content</th></tr></thead>
+        <tbody id="msgBody"></tbody>
+      </table>
+    </div>
+    <p class="small muted" id="msgNote"></p>
+  </div>
+  <div>
+    <p class="caption"><b>Selected message.</b> Its ACL parameters and content.</p>
+    <div class="detail" id="detail"><span class="empty">Select a row of Table 1.</span></div>
+  </div>
+</div>
+</section>
+
+<!-- ============ RESULTS ============ -->
+<section id="view-results" role="tabpanel" hidden>
+<div id="resEmpty"><h2><span class="num">1</span>Summary</h2><p class="empty">No results yet. Analyse a log in the <button class="link" data-goto="run">Analysis</button> tab.</p></div>
+<div id="resBody" hidden>
+  <h2><span class="num">1</span>Summary</h2>
+  <p class="summary" id="sumText"></p>
+  <div class="numbers" id="numbers"></div>
+  <p class="small muted">An incident is detected when its severity is HIGH or CRITICAL and the Verifier rejected none of its
+    findings. <button id="dl">Download JSON report</button></p>
+
+  <h2><span class="num">2</span>Timeline</h2>
+  <figure>
+    <div id="timeline"></div>
+    <figcaption><b>Figure 2.</b> Each incident from its first to its last event, over the time of the log.
+    Detected incidents are filled; the others, drawn when Table 2 includes them, in outline. Red marks HIGH or CRITICAL severity,
+    dark grey MEDIUM and light grey LOW. Select an incident to open it in Table 2.</figcaption>
+  </figure>
+
+  <h2><span class="num">3</span>Findings</h2>
+  <figure>
+    <div class="charts">
+      <div><h3>By severity</h3><div id="chSev"></div><h3>By outcome</h3><div id="chTier"></div></div>
+      <div><h3>By rule</h3><div id="chRules"></div></div>
+      <div><h3>By IP or account</h3><div id="chEnt"></div></div>
+    </div>
+    <figcaption><b>Figure 3.</b> Number of findings by severity, outcome tier, rule and the IP or account they
+    name (the eight most frequent rules and entities).</figcaption>
+  </figure>
+
+  <h2><span class="num">4</span>Incidents</h2>
+  <div class="filters">
+    <label class="field"><input type="checkbox" id="incAll"> include incidents not detected</label>
+    <label class="field">Severity
+      <select id="incSev"><option value="">any</option><option value="CRITICAL">critical</option><option value="HIGH">high and above</option><option value="MEDIUM">medium and above</option></select></label>
+    <input type="search" id="incQ" placeholder="IP, account, rule or technique" aria-label="Search incidents" style="width:240px">
+  </div>
+  <p class="caption"><b>Table 2.</b> Incidents, detected first. Select a row to see its findings and their evidence lines.</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Incident</th><th>Severity</th><th>Status</th><th>Start</th><th class="num">Duration</th><th>IPs and accounts</th><th>Rules</th><th class="num">Findings</th></tr></thead>
+      <tbody id="incBody"></tbody>
+    </table>
+  </div>
+  <p class="small muted" id="incNote"></p>
+
+  <h2><span class="num">5</span>Verifier</h2>
+  <p class="caption"><b>Table 3.</b> The Verifier's checks on every finding before it reaches the report. A finding
+  whose evidence is not in the log is rejected; an overconfident or over-severe one is corrected.
+  <label class="field" style="display:inline-flex;margin-left:6px"><input type="checkbox" id="auditChanged" checked> only corrected or rejected</label></p>
+  <div class="tablewrap" style="max-height:420px">
+    <table>
+      <thead><tr><th>Finding</th><th>Rule</th><th>Evidence in log</th><th>Domain</th><th class="num">Confidence</th><th>Severity</th><th>Result</th><th>Reason</th></tr></thead>
+      <tbody id="auditBody"></tbody>
+    </table>
+  </div>
+  <p class="small muted" id="auditNote"></p>
+</div>
+</section>
+
+<!-- ============ CONFIGURATION ============ -->
+<section id="view-config" role="tabpanel" hidden>
+<h2><span class="num">1</span>Settings</h2>
+<p>The settings the next analysis uses, the same as <code>mazlog config list</code>. <i>Apply</i> uses them for the
+next analyses; <i>Save to file</i> also writes them to the configuration file that the <code>mazlog</code> command reads.</p>
+<div class="cfgactions">
+  <span class="msg" id="cfgMsg"></span>
+  <input type="search" id="cfgQ" placeholder="Filter settings" aria-label="Filter settings" style="width:200px">
+  <button id="cfgDiscard" disabled>Discard edits</button>
+  <button id="cfgDefaults">Reset to defaults</button>
+  <button id="cfgApply" disabled>Apply</button>
+  <button id="cfgSave" class="primary" disabled>Save to file</button>
+</div>
+<ul class="cfgtoc" id="cfgToc"></ul>
+<div id="cfgSecs"></div>
+</section>
+
+<footer>The tiers, confidence limits and Verifier checks follow Le et al., iCMR 2026 (arXiv:2611.10612);
+the agent pipeline follows Hmimou et al., IEEE Access 2025.</footer>
+</main>
+
+<script>
+"use strict";
+const NAMES = {coordinator: "Coordinator", normalizer: "Normalizer", signatures: "Signature Detector",
+  anomaly: "Anomaly Detector", verifier: "Verifier", relator: "Relator"};
+const SHORT = {coordinator: "Coord.", normalizer: "Norm.", signatures: "Sig.", anomaly: "Anom.", verifier: "Verif.", relator: "Rel."};
+const LOG_TYPES = {syslog: "syslog", web: "web access log", app: "application log", json: "JSON lines"};
+const SEV = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+const BOX = {
+  coordinator: [10, 100], normalizer: [215, 100], signatures: [420, 44],
+  anomaly: [420, 164], verifier: [625, 100], relator: [830, 100]};
+const BW = 160, BH = 96;
+// path, label position, label anchor, return?
+const EDGES = {
+  "coordinator>normalizer": ["M170,148 H213", 192, 141, "middle"],
+  "normalizer>signatures": ["M375,136 L418,109", 386, 112, "middle"],
+  "normalizer>anomaly": ["M375,160 L418,190", 386, 194, "middle"],
+  "signatures>verifier": ["M580,109 L623,136", 614, 112, "middle"],
+  "anomaly>verifier": ["M580,190 L623,160", 614, 194, "middle"],
+  "verifier>relator": ["M785,148 H828", 807, 141, "middle"],
+  "coordinator>verifier": ["M50,100 V8 H705 V98", 620, 21, "middle"],
+  "signatures>coordinator": ["M500,44 V26 H130 V98", 300, 22, "middle", 1],
+  "normalizer>coordinator": ["M295,196 V284 H90 V198", 289, 279, "end", 1],
+  "anomaly>coordinator": ["M500,260 V284 H90 V198", 494, 279, "end", 1],
+  "verifier>coordinator": ["M705,196 V284 H90 V198", 699, 279, "end", 1],
+  "relator>coordinator": ["M910,196 V284 H90 V198", 904, 279, "end", 1],
+};
+const MAX_ROWS = 1500;
+const SLOW_MS = 400;
+
+const $ = (id) => document.getElementById(id);
+const svgNS = "http://www.w3.org/2000/svg";
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = (n) => Number(n ?? 0).toLocaleString("en-US");
+const mb = (b) => b >= 1 << 30 ? (b / (1 << 30)).toFixed(2) + " GB" : b >= 1 << 20 ? (b / (1 << 20)).toFixed(1) + " MB" : (b / 1024).toFixed(1) + " KB";
+const svgEl = (tag, attrs, parent) => { const e = document.createElementNS(svgNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
+const when = (t) => String(t || "").replace("T", " ").replace(/\+00:00$/, " UTC");
+// times without an offset are read as UTC too, so the timeline shows the times written in the log
+const ms = (t) => { if (!t) return null; const v = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : t + "Z"); return Number.isNaN(v) ? null : v; };
+const dur = (s) => s < 1 ? "0 s" : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} d`;
+const getPath = (o, p) => p.split(".").reduce((a, k) => (a == null ? undefined : a[k]), o);
+const setPath = (o, p, v) => { const ks = p.split("."); let a = o; for (const k of ks.slice(0, -1)) a = a[k] ??= {}; a[ks.at(-1)] = v; };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+let META = {agent_info: {}, schema: [], rules: []};
+
+/* ---------- tabs ---------- */
+function showView(name) {
+  if (!["run", "results", "config"].includes(name)) name = "run";
+  for (const t of document.querySelectorAll(".tab")) t.setAttribute("aria-selected", String(t.dataset.view === name));
+  for (const v of ["run", "results", "config"]) $("view-" + v).hidden = v !== name;
+  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  if (name === "results" && S.report) drawTimeline();
+}
+document.querySelectorAll(".tab").forEach((t) => t.onclick = () => showView(t.dataset.view));
+document.addEventListener("click", (e) => { const g = e.target.closest("[data-goto]"); if (g) showView(g.dataset.goto); });
+window.addEventListener("hashchange", () => showView(location.hash.slice(1)));
+
+/* ---------- figure ---------- */
+const edgeEls = {}, boxEls = {};
+function buildFigure(info) {
+  const eg = $("edges"), bg = $("boxes");
+  for (const [key, [d, lx, ly, anchor, ret]] of Object.entries(EDGES)) {
+    const path = svgEl("path", {d, class: "edge" + (ret ? " ret" : ""), "marker-end": "url(#ah)"}, eg);
+    const label = svgEl("text", {x: lx, y: ly, class: "elabel", "text-anchor": anchor}, eg);
+    edgeEls[key] = {path, label, count: 0, timer: 0};
+  }
+  for (const [name, [x, y]] of Object.entries(BOX)) {
+    const g = svgEl("g", {class: "box idle", transform: `translate(${x},${y})`}, bg);
+    svgEl("title", {}, g).textContent = info[name]?.role || "";
+    svgEl("rect", {width: BW, height: BH, rx: 2}, g);
+    svgEl("text", {x: 10, y: 21, class: "title"}, g).textContent = NAMES[name];
+    const state = svgEl("text", {x: 10, y: 41, class: "state"}, g);
+    const detail = svgEl("text", {x: 10, y: 61, class: "detail"}, g);
+    const counts = svgEl("text", {x: 10, y: 84, class: "counts"}, g);
+    boxEls[name] = {g, state, detail, counts};
+  }
+  const roles = $("roles");
+  for (const name of Object.keys(NAMES)) {
+    const i = info[name] || {};
+    const d = document.createElement("div");
+    d.innerHTML = `<b>${esc(NAMES[name])}.</b> ${esc(i.role || "")} <span class="paper">${esc(i.papers || "")}</span>`;
+    roles.appendChild(d);
+  }
+}
+
+/* ---------- run state ---------- */
+let S;
+function freshState() {
+  return {agents: Object.fromEntries(Object.keys(NAMES).map((n) => [n, {state: "idle", detail: "", recv: 0, sent: 0}])),
+    verdicts: {PASS: 0, CORRECTED: 0, FAIL: 0}, msgs: [], t0: null, rounds: {profile: [0, 0], detect: [0, 0]},
+    meta: null, report: null, dirty: true, newRows: [], latest: null, selected: null, finished: false};
+}
+
+function resetView() {
+  S = freshState();
+  for (const e of Object.values(edgeEls)) { e.count = 0; e.label.textContent = ""; setHot(e, false); }
+  $("pulses").innerHTML = "";
+  $("msgBody").innerHTML = ""; $("msgNote").textContent = "";
+  $("detail").innerHTML = '<span class="empty">Select a row of Table 1.</span>';
+  $("now").innerHTML = '<span class="muted">Waiting for the first message…</span>';
+  $("resEmpty").hidden = false; $("resBody").hidden = true; $("resCount").hidden = true;
+  renderAgents();
+}
+
+function setHot(e, on) {
+  e.path.classList.toggle("hot", on);
+  e.label.classList.toggle("hot", on);
+  e.path.setAttribute("marker-end", on ? "url(#ahHot)" : "url(#ah)");
+}
+
+/* ---------- message wording ---------- */
+const nItems = (v) => Array.isArray(v) ? v.length : (typeof v === "string" && /^\[(\d+) items\]$/.test(v) ? +v.match(/\d+/)[0] : 0);
+const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? "" : "s"}`;
+function describe(m) {
+  const c = m.content || {}, from = NAMES[m.sender], to = NAMES[m.receiver];
+  switch (c.type) {
+    case "original_lines": return `The Coordinator gives the Verifier the original ${plural(nItems(c.lines), "line")}, so it can check evidence word for word.`;
+    case "chunk": {
+      const n = nItems(c.lines), a = c.start_line, b = a + n - 1;
+      return `The Coordinator asks the Normalizer to ${c.phase === "profile" ? "profile" : "parse"} block ${fmt(c.chunk_id + 1)} of ${fmt(c.of)} (lines ${fmt(a)}–${fmt(b)}).`;
+    }
+    case "end":
+      if (m.sender === "coordinator") return `The Coordinator tells the Normalizer that the ${c.phase === "profile" ? "profile" : "detection"} round is over (${plural(c.chunks, "block")}).`;
+      return `The Normalizer tells the ${to} that all ${plural(c.events, "event")} have been sent.`;
+    case "profile": return `The Normalizer sends the log profile to the ${to}: ${plural(c.windows, "time window")}, ${plural(c.sources, "source")}.`;
+    case "profiled": return `The Normalizer reports that the profile of ${plural(c.events, "event")} is complete.`;
+    case "events": return `The Normalizer sends ${plural(c.parsed, "parsed event")} from block ${fmt(c.chunk_id + 1)} to the ${to}.`;
+    case "findings": return `The ${from} sends ${plural(nItems(c.findings), "finding")} to the Verifier.`;
+    case "detector_done": return `The ${from} has finished: ${plural(c.count, "finding")} in total.`;
+    case "stage_done": {
+      const info = Object.entries(c).filter(([k]) => !["type", "stage", "first_ts", "last_ts"].includes(k)).map(([k, v]) => `${k.replace(/_/g, " ")} ${typeof v === "number" ? fmt(v) : v}`);
+      return `The ${from} reports that its stage is done${info.length ? ": " + info.join(", ") : ""}.`;
+    }
+    case "verified": return `The Verifier passes ${plural(nItems(c.findings), "checked finding")} and its audit to the Relator.`;
+    case "report": return `The Relator delivers the final report to the Coordinator.`;
+    case "error": return `The ${from} reports a failure: ${c.error || ""}`;
+    default: return `${c.type || "message"}`;
+  }
+}
+function brief(m) {
+  const c = m.content || {};
+  switch (c.type) {
+    case "chunk": return `${c.phase} block ${c.chunk_id + 1}/${c.of}`;
+    case "end": return m.sender === "coordinator" ? `end of ${c.phase} round` : `end, ${fmt(c.events)} events`;
+    case "events": return `${fmt(c.parsed)} events`;
+    case "findings": return `${nItems(c.findings)} findings`;
+    case "original_lines": return `${fmt(nItems(c.lines))} original lines`;
+    case "profile": return `profile`;
+    case "stage_done": return `stage done`;
+    case "detector_done": return `done, ${c.count} findings`;
+    case "verified": return `${nItems(c.findings)} verified findings`;
+    default: return c.type || "";
+  }
+}
+
+/* ---------- applying events ---------- */
+function apply(ev) {
+  switch (ev.type) {
+    case "agent_state": {
+      const a = S.agents[ev.agent];
+      if (!a) break;
+      a.state = ev.state; a.detail = ev.detail || "";
+      if (ev.stats) { a.recv = ev.stats.received; a.sent = ev.stats.sent; }
+      const v = ev.agent === "verifier" && /^\S+: (PASS|CORRECTED|FAIL)$/.exec(a.detail);
+      if (v) S.verdicts[v[1]]++;
+      const r = ev.agent === "normalizer" && /^(profile|detect) round, block (\d+)\/(\d+)/.exec(a.detail);
+      if (r) S.rounds[r[1]] = [+r[2], +r[3]];
+      S.dirty = true;
+      break;
+    }
+    case "run_meta": S.meta = ev; showMeta(); break;
+    case "message": onMessage(ev.message); break;
+    case "report": S.report = ev.report; break;
+    case "error": setStatus(ev.error, true); break;
+  }
+}
+
+function onMessage(m) {
+  if (S.t0 === null) S.t0 = m.ts;
+  m.n = S.msgs.length + 1;
+  S.msgs.push(m);
+  S.newRows.push(m);
+  S.latest = m;
+  const e = edgeEls[`${m.sender}>${m.receiver}`];
+  if (e) {
+    e.count++;
+    for (const o of Object.values(edgeEls)) if (o !== e && o.path.classList.contains("hot")) setHot(o, false);
+    setHot(e, true);
+    if (pace() !== "live") pulse(e.path);
+  }
+  S.dirty = true;
+}
+
+function pulse(path) {
+  const len = path.getTotalLength(), dot = svgEl("circle", {r: 4, class: "pulse"}, $("pulses"));
+  const dur = Math.min(320, SLOW_MS * 0.8), start = performance.now();
+  (function step(now) {
+    const k = Math.min(1, (now - start) / dur), p = path.getPointAtLength(len * k);
+    dot.setAttribute("cx", p.x); dot.setAttribute("cy", p.y);
+    if (k < 1) requestAnimationFrame(step); else dot.remove();
+  })(start);
+}
+
+/* ---------- rendering (batched per frame) ---------- */
+function renderAgents() {
+  for (const [name, a] of Object.entries(S.agents)) {
+    const b = boxEls[name];
+    if (!b) continue;
+    b.g.setAttribute("class", "box " + a.state);
+    b.state.textContent = a.state;
+    let d = a.detail;
+    if (name === "verifier" && (S.verdicts.PASS + S.verdicts.CORRECTED + S.verdicts.FAIL)) d = `pass ${S.verdicts.PASS} corr ${S.verdicts.CORRECTED} rej ${S.verdicts.FAIL}`;
+    else if (a.state === "done" && /^\w+=/.test(d)) { const [k, v] = d.split(",")[0].split("="); d = `${fmt(v)} ${k}`; }
+    b.detail.textContent = d.length > 21 ? d.slice(0, 20) + "…" : d;
+    b.counts.textContent = `in ${fmt(a.recv)} · out ${fmt(a.sent)}`;
+  }
+  for (const e of Object.values(edgeEls)) e.label.textContent = e.count ? fmt(e.count) : "";
+  for (const [k, bar, txt] of [["profile", "pbar", "ptext"], ["detect", "dbar", "dtext"]]) {
+    const [i, n] = S.rounds[k];
+    $(bar).style.width = n ? (100 * i / n) + "%" : "0";
+    $(txt).textContent = n ? `${fmt(i)} / ${fmt(n)} blocks` : "–";
+  }
+}
+
+function rowFor(m) {
+  const tr = document.createElement("tr");
+  tr.className = "click";
+  tr.tabIndex = 0;
+  tr.dataset.n = m.n;
+  tr.innerHTML = `<td class="num">${m.n}</td><td class="num">${fmt(Math.round((m.ts - S.t0) * 1000))}</td>` +
+    `<td><span class="perf ${m.performative}">${m.performative}</span></td>` +
+    `<td>${SHORT[m.sender]} → ${SHORT[m.receiver]}</td><td>${esc(brief(m))}</td>`;
+  return tr;
+}
+const matches = (m) => !filterVal || m.sender === filterVal || m.receiver === filterVal;
+let filterVal = "";
+
+function renderRows() {
+  if (!S.newRows.length) return;
+  const wrap = $("msgs"), atBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 40;
+  const frag = document.createDocumentFragment();
+  for (const m of S.newRows.slice(-MAX_ROWS)) if (matches(m)) frag.appendChild(rowFor(m));
+  S.newRows = [];
+  const body = $("msgBody");
+  body.appendChild(frag);
+  while (body.childElementCount > MAX_ROWS) body.firstElementChild.remove();
+  updateMsgNote();
+  if (atBottom) wrap.scrollTop = wrap.scrollHeight;
+  if (S.latest) {
+    if (pace() !== "live") selectMsg(S.latest, false);
+    $("now").innerHTML = `<span class="k">#${S.latest.n} ${S.latest.performative}</span>${esc(describe(S.latest))}`;
+  }
+}
+function rerenderRows() {
+  const body = $("msgBody"), list = S.msgs.filter(matches).slice(-MAX_ROWS), frag = document.createDocumentFragment();
+  for (const m of list) frag.appendChild(rowFor(m));
+  body.innerHTML = ""; body.appendChild(frag);
+  if (S.selected) body.querySelector(`tr[data-n="${S.selected.n}"]`)?.classList.add("sel");
+  updateMsgNote();
+}
+function updateMsgNote() {
+  const total = S.msgs.filter(matches).length, shown = $("msgBody").childElementCount;
+  $("msgNote").textContent = total > shown ? `Showing the last ${fmt(shown)} of ${fmt(total)} messages.` : total ? `${fmt(total)} messages.` : "";
+}
+
+function selectMsg(m, scroll = true) {
+  S.selected = m;
+  $("msgBody").querySelector("tr.sel")?.classList.remove("sel");
+  const tr = $("msgBody").querySelector(`tr[data-n="${m.n}"]`);
+  if (tr) { tr.classList.add("sel"); if (scroll) tr.scrollIntoView({block: "nearest"}); }
+  const params = ["performative", "sender", "receiver", "language", "ontology", "protocol", "conversation_id", "reply_with", "in_reply_to"];
+  $("detail").innerHTML = `<p style="margin:0 0 8px">${esc(describe(m))}</p><dl>` +
+    params.map((k) => `<dt>${k.replace(/_/g, "-")}</dt><dd>${esc(m[k] ?? "—")}</dd>`).join("") +
+    `</dl><pre>${esc(JSON.stringify(m.content, null, 2))}</pre>`;
+}
+
+function frame() {
+  if (S.dirty) { renderAgents(); renderRows(); S.dirty = false; }
+  if (S.report && !S.reportShown) { S.reportShown = true; showReport(S.report); }
+}
+
+/* ---------- playback ---------- */
+let queue = [], qi = 0, timer = 0, ws = null, upload = null, running = false;
+const pace = () => $("pace").value;
+
+function drain() {
+  clearTimeout(timer); timer = 0;
+  const mode = pace();
+  if (mode === "live") {
+    while (qi < queue.length) apply(queue[qi++]);
+  } else if (mode === "slow") {
+    while (qi < queue.length) { const ev = queue[qi++]; apply(ev); if (ev.type === "message") { timer = setTimeout(drain, SLOW_MS); break; } }
+  }
+  compact();
+  requestAnimationFrame(frame);
+  updateButtons();
+}
+function stepOne() {
+  while (qi < queue.length) { const ev = queue[qi++]; apply(ev); if (ev.type === "message") break; }
+  // apply the state changes that follow the message too, so the boxes show its effect
+  while (qi < queue.length && queue[qi].type !== "message" && queue[qi].type !== "report") apply(queue[qi++]);
+  compact();
+  requestAnimationFrame(frame);
+  updateButtons();
+}
+function compact() { if (qi > 5000) { queue = queue.slice(qi); qi = 0; } }
+function pending() { return queue.length - qi; }
+function enqueue(ev) {
+  queue.push(ev);
+  if (pace() === "live") { if (!timer) timer = setTimeout(drain, 16); }
+  else if (pace() === "slow" && !timer) drain();
+  else if (pace() === "step") updateButtons();
+}
+
+function updateButtons() {
+  const step = pace() === "step";
+  $("next").hidden = !step;
+  $("next").disabled = !pending();
+  $("run").disabled = running || !$("file").files.length;
+  $("stop").disabled = !running && !pending();
+  if (S.finished && !pending() && !running) {
+    const r = S.report;
+    if (r) setStatus(`Finished in ${r.run.elapsed_s} s: ${plural(r.summary.incidents, "incident")}, ${fmt(r.summary.incidents_detected)} detected.`, false, true);
+  }
+}
+
+/* ---------- run ---------- */
+function setStatus(text, err = false, link = false) {
+  const s = $("status");
+  s.innerHTML = esc(text) + (link ? ' <button class="link" data-goto="results">See the results</button>' : "");
+  s.classList.toggle("error", err);
+}
+
+function showMeta() {
+  const m = S.meta;
+  setStatus(`Analysing ${m.filename}: ${LOG_TYPES[m.log_type] || m.log_type}, ${plural(m.lines, "line")}, ${plural(m.chunks, "block")} of ${fmt(m.chunk_size)} lines.`);
+}
+
+function uploadFile(file) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest(), bar = $("upbar");
+    xhr.open("POST", "/api/upload?filename=" + encodeURIComponent(file.name));
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      bar.hidden = false; bar.firstElementChild.style.width = (100 * e.loaded / e.total) + "%";
+      setStatus(`Uploading ${file.name}: ${Math.round(100 * e.loaded / e.total)}% of ${mb(e.total)}.`);
+    };
+    xhr.onload = () => {
+      bar.hidden = true;
+      if (xhr.status === 200) resolve(JSON.parse(xhr.responseText));
+      else { let msg = "Upload failed."; try { msg = JSON.parse(xhr.responseText).detail || msg; } catch {} reject(new Error(msg)); }
+    };
+    xhr.onerror = () => { bar.hidden = true; reject(new Error("Upload failed.")); };
+    stopUpload = () => xhr.abort();
+    xhr.onabort = () => { bar.hidden = true; reject(new Error("Upload cancelled.")); };
+    xhr.send(file);
+  });
+}
+let stopUpload = null;
+
+async function run() {
+  const file = $("file").files[0];
+  if (!file) return;
+  clearTimeout(timer); timer = 0; queue = []; qi = 0;
+  resetView();
+  running = true; updateButtons();
+  try {
+    if (!upload || upload.file !== file) upload = {file, ...(await uploadFile(file))};
+  } catch (e) { running = false; setStatus(e.message, true); updateButtons(); return; }
+  stopUpload = null;
+  setStatus(`Starting the agents on ${file.name}…`);
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/run");
+  ws.onopen = () => ws.send(JSON.stringify({upload_id: upload.upload_id, inject: $("inject").checked}));
+  ws.onmessage = (e) => { const ev = JSON.parse(e.data); if (ev.type === "report") S.finished = true; if (ev.type === "error") upload = null; enqueue(ev); };
+  ws.onclose = () => { running = false; ws = null; updateButtons(); };
+}
+
+function stop() {
+  if (stopUpload) { stopUpload(); stopUpload = null; }
+  if (ws) { try { ws.send("stop"); } catch {} ws.close(); }
+  clearTimeout(timer); timer = 0; queue = []; qi = 0;
+  running = false;
+  if (!S.finished) setStatus("Stopped.");
+  updateButtons();
+}
+
+/* ============ RESULTS ============ */
+const sevRank = (s) => SEV.indexOf(s);
+const sevFill = (s) => s === "CRITICAL" || s === "HIGH" ? "#8c1c13" : s === "MEDIUM" ? "#5d5b56" : "#b5b2a8";
+let openInc = new Set();
+
+function showReport(rep) {
+  const s = rep.summary, r = rep.run, det = s.incidents_detected;
+  $("resEmpty").hidden = true; $("resBody").hidden = false;
+  const c = $("resCount"); c.hidden = false; c.textContent = det; c.classList.toggle("plain", !det);
+  const span = ms(r.start_ts) != null && ms(r.end_ts) != null ? (ms(r.end_ts) - ms(r.start_ts)) / 1000 : null;
+  $("sumText").innerHTML = `<b>${esc(r.filename)}</b> (${esc(LOG_TYPES[r.log_type] || r.log_type)}, ${plural(r.lines, "line")}`
+    + (r.start_ts ? `, ${esc(when(r.start_ts))} to ${esc(when(r.end_ts))}` : "") + `), analysed in ${r.elapsed_s} s.`;
+  const top = rep.incidents.reduce((m, i) => sevRank(i.severity) > sevRank(m) ? i.severity : m, "");
+  const cell = (v, l, alert) => `<div${alert ? ' class="alert"' : ""}><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  $("numbers").innerHTML = cell(fmt(s.events), "events") + cell(span != null ? dur(span) : "–", "time span")
+    + cell(fmt(s.findings_total), `findings: ${fmt(s.verified)} passed, ${fmt(s.corrected)} corrected, ${fmt(s.rejected)} rejected`)
+    + cell(fmt(s.incidents), "incidents") + cell(fmt(det), "detected", det > 0)
+    + cell(top ? `<span class="sev ${top}">${top}</span>` : "–", "highest severity");
+  $("dl").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(rep, null, 2)], {type: "application/json"}));
+    a.download = r.filename.replace(/\.[^.]*$/, "") + ".mazlog.json";
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  drawCharts(rep);
+  openInc = new Set();
+  $("incAll").checked = !det; $("incSev").value = ""; $("incQ").value = "";
+  renderIncidents();
+  renderAudit();
+  if (!$("view-results").hidden) drawTimeline();
+}
+
+function barsHTML(rows, cls = "") {
+  if (!rows.length) return '<p class="empty small">None.</p>';
+  const max = Math.max(...rows.map((r) => r[1]));
+  return `<div class="bars">${rows.map(([name, n, c]) => `<span class="name" title="${esc(name)}">${esc(name)}</span>`
+    + `<div class="track"><div class="fill ${c ?? cls}" style="width:${(100 * n / max).toFixed(1)}%"></div></div><span class="n">${fmt(n)}</span>`).join("")}</div>`;
+}
+function drawCharts(rep) {
+  const fs = rep.incidents.flatMap((i) => i.findings);
+  const count = (arr) => arr.reduce((m, k) => (m.set(k, (m.get(k) || 0) + 1), m), new Map());
+  const sev = count(fs.map((f) => f.severity)), tier = count(fs.map((f) => f.tier));
+  $("chSev").innerHTML = barsHTML([...SEV].reverse().filter((s) => sev.get(s)).map((s) => [s.toLowerCase(), sev.get(s), s === "HIGH" || s === "CRITICAL" ? "red" : s === "LOW" ? "grey" : ""]));
+  $("chTier").innerHTML = barsHTML([...tier].sort((a, b) => b[1] - a[1]).map(([t, n]) => [t.toLowerCase(), n]), "grey");
+  $("chRules").innerHTML = barsHTML([...count(fs.map((f) => f.rule))].sort((a, b) => b[1] - a[1]).slice(0, 8));
+  $("chEnt").innerHTML = barsHTML([...count(fs.flatMap((f) => [...(f.entities.ips || []), ...(f.entities.users || [])]))].sort((a, b) => b[1] - a[1]).slice(0, 8), "grey");
+}
+
+function drawTimeline() {
+  const rep = S.report, box = $("timeline");
+  if (!rep) return;
+  const all = $("incAll").checked;
+  const inc = rep.incidents.filter((i) => ms(i.start_ts) != null && (all || i.incident_detected)).sort((a, b) => ms(a.start_ts) - ms(b.start_ts));
+  if (!inc.length) { box.innerHTML = `<p class="empty small">${all ? "No incident has a timestamp." : "No incident detected; tick “include incidents not detected” in section 4 to draw the others."}</p>`; return; }
+  // label the axis in the log's own UTC offset
+  const om = /([+-])(\d\d):?(\d\d)$/.exec(rep.run.start_ts || ""), off = om ? (om[1] === "-" ? -1 : 1) * (+om[2] * 60 + +om[3]) * 60000 : 0;
+  const LIMIT = 60, rows = inc.slice(0, LIMIT);
+  const t0 = Math.min(ms(rep.run.start_ts) ?? Infinity, ...rows.map((i) => ms(i.start_ts)));
+  const t1 = Math.max(ms(rep.run.end_ts) ?? -Infinity, ...rows.map((i) => ms(i.end_ts) ?? ms(i.start_ts)));
+  const W = Math.max(560, box.clientWidth - 20), L = 72, R = 12, top = 22, RH = 18, H = top + rows.length * RH + 4;
+  const x = (t) => L + (t1 > t0 ? (t - t0) / (t1 - t0) : 0.5) * (W - L - R);
+  const svg = svgEl("svg", {viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": "Incidents over the time of the log"});
+  const spanS = (t1 - t0) / 1000;
+  for (let k = 0; k <= 5; k++) {
+    const t = t0 + (t1 - t0) * k / 5, iso = new Date(t + off).toISOString(), xx = x(t);
+    const hm = iso.slice(11, spanS > 120 ? 16 : 19);
+    svgEl("line", {x1: xx, x2: xx, y1: top - 4, y2: H, class: "tl-grid"}, svg);
+    svgEl("text", {x: xx, y: 12, class: "tl-axis", "text-anchor": k === 0 ? "start" : k === 5 ? "end" : "middle"}, svg).textContent = spanS > 86400 ? `${iso.slice(5, 10)} ${hm}` : hm;
+  }
+  rows.forEach((i, k) => {
+    const y = top + k * RH, xa = x(ms(i.start_ts)), xb = x(ms(i.end_ts) ?? ms(i.start_ts)), col = sevFill(i.severity);
+    const id = svgEl("text", {x: 0, y: y + 12, class: "tl-id"}, svg); id.textContent = i.id;
+    const r = svgEl("rect", {x: Math.min(xa, W - R - 4), y: y + 4, width: Math.max(4, xb - xa), height: RH - 8, class: "tl-bar",
+      fill: i.incident_detected ? col : "#fff", stroke: col, "stroke-width": 1.2}, svg);
+    svgEl("title", {}, r).textContent = `${i.id}, ${i.severity}${i.incident_detected ? ", detected" : ""}\n${when(i.start_ts)} to ${when(i.end_ts)}\n${[...i.entities.ips, ...i.entities.users].join(", ")}\n${i.rules.join(", ")}`;
+    for (const el of [r, id]) el.addEventListener("click", () => openIncident(i.id));
+  });
+  box.innerHTML = ""; box.appendChild(svg);
+  if (inc.length > LIMIT) box.insertAdjacentHTML("beforeend", `<p class="small muted" style="margin:6px 0 0">The first ${LIMIT} of ${fmt(inc.length)} incidents by start time.</p>`);
+}
+
+function incFiltered() {
+  const all = $("incAll").checked, min = $("incSev").value, q = $("incQ").value.trim().toLowerCase();
+  return S.report.incidents.filter((i) => (all || i.incident_detected)
+    && (!min || sevRank(i.severity) >= sevRank(min))
+    && (!q || [i.id, ...i.entities.ips, ...i.entities.users, ...i.rules, ...i.mitre.flatMap((t) => [t.id, t.name])].join(" ").toLowerCase().includes(q)))
+    .sort((a, b) => (b.incident_detected - a.incident_detected) || (sevRank(b.severity) - sevRank(a.severity)) || ((ms(a.start_ts) ?? 0) - (ms(b.start_ts) ?? 0)));
+}
+function renderIncidents() {
+  if (!S.report) return;
+  const list = incFiltered(), LIMIT = 300, shown = list.slice(0, LIMIT);
+  $("incBody").innerHTML = shown.length ? shown.map((i) => {
+    const ents = [...i.entities.ips, ...i.entities.users], open = openInc.has(i.id);
+    const d = ms(i.start_ts) != null && ms(i.end_ts) != null ? dur((ms(i.end_ts) - ms(i.start_ts)) / 1000) : "–";
+    return `<tr class="click${open ? " sel" : ""}" tabindex="0" data-id="${esc(i.id)}" aria-expanded="${open}">`
+      + `<td class="mono">${open ? "▾" : "▸"} ${esc(i.id)}</td><td><span class="sev ${i.severity}">${i.severity}</span></td>`
+      + `<td><span class="tag ${i.incident_detected ? "det" : "nodet"}">${i.incident_detected ? "detected" : "not detected"}</span></td>`
+      + `<td class="mono">${esc(when(i.start_ts)) || "–"}</td><td class="num">${d}</td>`
+      + `<td class="mono">${esc(ents.slice(0, 3).join(", "))}${ents.length > 3 ? ` +${ents.length - 3}` : ""}</td>`
+      + `<td>${esc(i.rules.slice(0, 2).join(", "))}${i.rules.length > 2 ? ` +${i.rules.length - 2}` : ""}</td><td class="num">${i.findings.length}</td></tr>`
+      + (open ? `<tr class="incdetail"><td colspan="8">${incDetail(i)}</td></tr>` : "");
+  }).join("") : `<tr><td colspan="8" class="empty">${!$("incAll").checked && !$("incSev").value && !$("incQ").value ? "No incident detected." : "No incident matches."}</td></tr>`;
+  $("incNote").textContent = `${fmt(list.length)} of ${fmt(S.report.incidents.length)} incidents` + (list.length > LIMIT ? `; the first ${LIMIT} are listed, the JSON report has all of them.` : ".");
+}
+function incDetail(i) {
+  const mitre = i.mitre.map((t) => `${esc(t.id)} ${esc(t.name)}`).join("; ") || "—";
+  const facts = `<div class="facts"><span><i>window</i> ${esc(when(i.start_ts))} to ${esc(when(i.end_ts))}</span>`
+    + `<span><i>IPs</i> <span class="mono">${esc(i.entities.ips.join(", ") || "—")}</span></span>`
+    + `<span><i>accounts</i> <span class="mono">${esc(i.entities.users.join(", ") || "—")}</span></span>`
+    + `<span><i>confidence</i> ${i.confidence}%</span></div><div class="facts"><i>ATT&amp;CK</i> ${mitre}</div>`;
+  const fs = [...i.findings].sort((a, b) => sevRank(b.severity) - sevRank(a.severity) || b.confidence - a.confidence).map((f) => {
+    const ev = f.evidence || [], st = f.audit?.status;
+    return `<li><span class="rule">${esc(f.rule)}</span> · ${esc(f.tier.toLowerCase())}, <span class="sev ${f.severity}">${f.severity}</span>, ${f.confidence}%`
+      + (st === "FAIL" ? ' · <span class="fail">rejected</span>' : st === "CORRECTED" ? ' · <span class="corrected">corrected</span>' : "")
+      + `<br>${esc(f.description)}`
+      + (ev.length ? `<details><summary>${plural(ev.length, "evidence line")}</summary><div class="ev"><pre>${ev.map((e) => `<span class="ln">${e.line}</span>${esc(e.text)}`).join("\n")}</pre></div></details>` : "")
+      + `</li>`;
+  }).join("");
+  return `<div class="inc">${facts}<ol>${fs}</ol></div>`;
+}
+function openIncident(id) {
+  const i = S.report.incidents.find((x) => x.id === id); if (!i) return;
+  $("incSev").value = ""; $("incQ").value = "";
+  if (!i.incident_detected && !$("incAll").checked) { $("incAll").checked = true; drawTimeline(); }
+  openInc.add(id); renderIncidents();
+  document.querySelector(`#incBody tr[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({block: "center", behavior: "smooth"});
+}
+const toggleInc = (tr) => { const id = tr.dataset.id; openInc.has(id) ? openInc.delete(id) : openInc.add(id); renderIncidents(); };
+$("incBody").addEventListener("click", (e) => { if (e.target.closest(".incdetail")) return; const tr = e.target.closest("tr[data-id]"); if (tr) toggleInc(tr); });
+$("incBody").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("tr[data-id]")) toggleInc(e.target); });
+$("incAll").onchange = () => { renderIncidents(); drawTimeline(); }; $("incSev").onchange = renderIncidents; $("incQ").oninput = renderIncidents;
+
+const AUDIT_ROWS = 500;
+function cls(s) { return !s ? "muted" : s === "PASS" ? "pass" : s === "CORRECTED" ? "corrected" : "fail"; }
+function word(s) { return s === "PASS" ? "pass" : s === "CORRECTED" ? "corrected" : s === "FAIL" ? "rejected" : s ? s.toLowerCase() : "—"; }
+function renderAudit() {
+  const audit = S.report.audit || [], only = $("auditChanged").checked;
+  const order = {FAIL: 0, CORRECTED: 1, PASS: 2};
+  const rows = audit.filter((a) => !only || a.status !== "PASS").sort((a, b) => order[a.status] - order[b.status]);
+  $("auditBody").innerHTML = rows.length ? rows.slice(0, AUDIT_ROWS).map((a) => {
+    const c = a.checks || {};
+    const ev = c.evidence === "PASS" && c.verbatim === "PASS" ? "PASS" : (c.verbatim && c.verbatim !== "PASS" ? c.verbatim : c.evidence);
+    const keep = (x, y) => x === y || a.status === "FAIL";
+    const conf = keep(a.original_confidence, a.final_confidence) ? `${a.original_confidence}%` : `${a.original_confidence}% → ${a.final_confidence}%`;
+    const sev = keep(a.original_severity, a.final_severity) ? a.original_severity : `${a.original_severity} → ${a.final_severity}`;
+    return `<tr><td class="mono">${esc(a.finding_id)}</td><td class="mono">${esc(a.rule)}</td>` +
+      `<td class="${cls(ev)}">${word(ev)}</td><td class="${cls(c.domain)}">${word(c.domain)}</td>` +
+      `<td class="num ${cls(c.confidence)}">${conf}</td><td class="${cls(c.severity)}">${esc(sev)}</td>` +
+      `<td class="${cls(a.status)}">${word(a.status)}</td><td>${esc((a.reasons || []).join(" "))}</td></tr>`;
+  }).join("") : `<tr><td colspan="8" class="empty">${only ? "The Verifier passed every finding unchanged." : "No findings to check."}</td></tr>`;
+  const n = (st) => audit.filter((a) => a.status === st).length;
+  $("auditNote").textContent = `${fmt(audit.length)} findings checked: ${fmt(n("PASS"))} passed, ${fmt(n("CORRECTED"))} corrected, ${fmt(n("FAIL"))} rejected.`
+    + (rows.length > AUDIT_ROWS ? ` Showing ${fmt(AUDIT_ROWS)} of ${fmt(rows.length)}; the JSON report has all of them.` : "");
+}
+$("auditChanged").onchange = () => S.report && renderAudit();
+let resizeTimer = 0;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => !$("view-results").hidden && drawTimeline(), 150); });
+
+/* ============ CONFIGURATION ============ */
+let CFG = {applied: null, draft: null, file: "", unsaved: false}, cfgError = "", cfgNotice = "", valTimer = 0;
+const GENERAL = {coordinator: "Coordinator", normalizer: "Normalizer", signatures: "Signature Detector", verifier: "Verifier", relator: "Relator"};
+const SOURCES = {syslog: "Syslog rules", web: "Web rules", app: "Application rules", any: "Rules for every log type"};
+const isList = (t) => t.startsWith("list[");
+
+function sections() {
+  const out = [], byPrefix = new Map();
+  for (const f of META.schema) {
+    const p = f.path.split("."), key = p[0] === "rules" ? p.slice(0, 2).join(".") : p[0];
+    if (!byPrefix.has(key)) byPrefix.set(key, []);
+    byPrefix.get(key).push(f);
+  }
+  for (const [k, title] of Object.entries(GENERAL)) if (byPrefix.has(k)) out.push({key: k, title, group: "General", fields: byPrefix.get(k)});
+  for (const [k, fields] of byPrefix) if (!k.startsWith("rules.") && !GENERAL[k]) out.push({key: k, title: k, group: "General", fields});
+  for (const [src, g] of Object.entries(SOURCES))
+    for (const r of META.rules.filter((r) => r.logsource === src))
+      out.push({key: "rules." + r.id, title: r.title, group: g, rule: r, fields: byPrefix.get("rules." + r.id) || []});
+  return out;
+}
+function fromInput(f, raw) {
+  if (f.type === "bool") return raw;
+  if (f.type === "int" || f.type === "float") return raw === "" || Number.isNaN(+raw) ? raw : +raw;
+  if (isList(f.type)) { const items = raw.split("\n").map((s) => s.trim()).filter(Boolean); return f.type === "list[int]" ? items.map((s) => Number.isNaN(+s) ? s : +s) : items; }
+  return raw;
+}
+function shortDefault(v) {
+  const s = Array.isArray(v) ? (v.length ? v.join(", ") : "empty") : typeof v === "boolean" ? (v ? "on" : "off") : String(v);
+  return s.length > 40 ? s.slice(0, 39) + "…" : s;
+}
+function fieldRow(f) {
+  const v = getPath(CFG.draft, f.path), id = "f_" + f.path.replace(/\W/g, "_"), changed = !same(v, f.default);
+  let input;
+  if (f.type === "bool") input = `<label class="switch"><input type="checkbox" id="${id}" data-path="${f.path}" ${v ? "checked" : ""}> ${v ? "on" : "off"}</label>`;
+  else if (f.type === "int" || f.type === "float") input = `<input type="number" id="${id}" data-path="${f.path}" value="${esc(v)}" ${f.min != null ? `min="${f.min}"` : ""} ${f.max != null ? `max="${f.max}"` : ""} step="${f.type === "int" ? 1 : "any"}">`;
+  else if (f.type === "time") input = `<input type="time" id="${id}" data-path="${f.path}" value="${esc(v)}">`;
+  else if (isList(f.type)) input = `<textarea id="${id}" data-path="${f.path}" rows="${Math.min(6, Math.max(2, (v || []).length + 1))}" spellcheck="false" placeholder="one per line">${esc((v || []).join("\n"))}</textarea>`;
+  else input = `<input type="text" id="${id}" data-path="${f.path}" value="${esc(v)}" spellcheck="false"${f.type === "regex" ? ' class="mono"' : ""}>`;
+  const range = f.min != null && f.max != null && (f.type === "int" || f.type === "float") ? ` Range ${f.min}–${f.max}.` : "";
+  const help = (f.description || "") + range;
+  return `<tr class="${changed ? "changed" : ""}"><td><label class="name" for="${id}">${esc(f.label)}</label><div class="path">${esc(f.path)}</div>${help ? `<div class="help">${esc(help)}</div>` : ""}</td>`
+    + `<td>${input}</td><td class="dflt">${changed ? `default ${esc(shortDefault(f.default))}<br><button class="link" data-reset="${f.path}">restore</button>` : ""}</td></tr>`;
+}
+function renderConfig() {
+  if (!CFG.draft) return;
+  const q = $("cfgQ").value.trim().toLowerCase();
+  let toc = "", lastGroup = "", html = "", n = 0;
+  for (const s of sections()) {
+    const enabledF = s.rule && s.fields.find((f) => f.path.endsWith(".enabled"));
+    const off = enabledF && !getPath(CFG.draft, enabledF.path);
+    const params = s.fields.filter((f) => f !== enabledF);
+    const nChanged = s.fields.filter((f) => !same(getPath(CFG.draft, f.path), f.default)).length;
+    const secMatch = !q || (s.title + " " + s.key + " " + (s.rule?.description || "")).toLowerCase().includes(q);
+    const rows = params.filter((f) => secMatch || (f.label + " " + f.path + " " + f.description).toLowerCase().includes(q));
+    if (q && !secMatch && !rows.length) continue;
+    const anchor = "sec-" + s.key.replace(/\W/g, "_");
+    if (s.group !== lastGroup) { toc += `<li class="grp">${esc(s.group)}</li>`; lastGroup = s.group; }
+    toc += `<li><a href="#config" data-jump="${anchor}" class="${off ? "off" : ""}">${esc(s.title)}</a>${nChanged ? ` <span class="c">${nChanged}</span>` : ""}</li>`;
+    n++;
+    const title = s.rule
+      ? `<h3><span>${n}.&nbsp;${esc(s.title)}</span><span class="mono">${esc(s.rule.id)}</span><span class="sev ${s.rule.level.toUpperCase()}">${esc(s.rule.level)}</span>`
+        + (enabledF ? `<label class="switch"><input type="checkbox" data-path="${enabledF.path}" ${off ? "" : "checked"}> ${off ? "disabled" : "enabled"}</label>` : "") + `</h3>`
+        + `<p class="desc">${esc(s.rule.description || "")}${s.rule.techniques.length ? ` ATT&amp;CK ${esc(s.rule.techniques.join(", "))}.` : ""}</p>`
+      : `<h3><span>${n}.&nbsp;${esc(s.title)}</span></h3>`;
+    html += `<div class="cfgsec${off ? " off" : ""}" id="${anchor}">${title}`
+      + (rows.length ? `<div class="tablewrap"><table class="cfgtable"><tbody>${rows.map(fieldRow).join("")}</tbody></table></div>` : "")
+      + `</div>`;
+  }
+  $("cfgToc").innerHTML = toc;
+  $("cfgSecs").innerHTML = html || '<p class="empty">No setting matches the filter.</p>';
+  updateCfgBar();
+}
+const changedCount = (cfg) => META.schema.filter((f) => !same(getPath(cfg, f.path), f.default)).length;
+function updateCfgBar() {
+  if (!CFG.draft) return;
+  const edited = !same(CFG.draft, CFG.applied), msg = $("cfgMsg");
+  msg.classList.toggle("error", !!cfgError);
+  msg.innerHTML = cfgError ? esc(cfgError)
+    : (cfgNotice ? `<b>${cfgNotice}</b> ` : "") + `${plural(changedCount(CFG.draft), "setting")} differ from the defaults. `
+      + (edited ? "<i>The edits are not applied yet.</i>" : CFG.unsaved ? "Applied, not saved to the file."
+        : `In use; the same as <span class="mono" title="${esc(CFG.file)}">${esc(CFG.file.split("/").pop())}</span>.`);
+  $("cfgDiscard").disabled = !edited;
+  $("cfgApply").disabled = !edited || !!cfgError;
+  $("cfgSave").disabled = (!edited && !CFG.unsaved) || !!cfgError;
+  const nApplied = changedCount(CFG.applied), c = $("cfgCount");
+  c.hidden = !nApplied && !edited; c.textContent = edited ? `${nApplied}*` : nApplied;
+  $("settingsNote").innerHTML = `Settings: ${nApplied ? `${plural(nApplied, "change")} from the defaults` : "defaults"}${edited ? ", edits not applied" : ""} (<button class="link" data-goto="config">configure</button>)`;
+}
+function onCfgInput(e) {
+  const el = e.target, path = el.dataset.path; if (!path) return;
+  const f = META.schema.find((x) => x.path === path);
+  setPath(CFG.draft, path, fromInput(f, el.type === "checkbox" ? el.checked : el.value));
+  cfgNotice = "";
+  if (el.type === "checkbox") renderConfig();
+  else {
+    const tr = el.closest("tr"), ch = !same(getPath(CFG.draft, path), f.default);
+    tr.classList.toggle("changed", ch);
+    tr.querySelector(".dflt").innerHTML = ch ? `default ${esc(shortDefault(f.default))}<br><button class="link" data-reset="${path}">restore</button>` : "";
+    updateCfgBar();
+  }
+  clearTimeout(valTimer); valTimer = setTimeout(validateDraft, 300);
+}
+async function validateDraft() {
+  try {
+    const r = await fetch("/api/config/validate", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(CFG.draft)});
+    cfgError = r.ok ? "" : (await r.json()).detail || "Invalid settings.";
+  } catch { cfgError = "Could not reach the demo server."; }
+  updateCfgBar();
+}
+async function putConfig(save) {
+  const r = await fetch("/api/config" + (save ? "?save=true" : ""), {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(CFG.draft)});
+  if (!r.ok) { cfgError = (await r.json()).detail || "Invalid settings."; updateCfgBar(); return; }
+  cfgNotice = save ? "Saved." : "Applied.";
+  loadConfig(await r.json());
+}
+function loadConfig(v) {
+  CFG = {applied: v.config, draft: structuredClone(v.config), file: v.file, unsaved: v.unsaved}; cfgError = "";
+  renderConfig();
+}
+$("cfgSecs").addEventListener("change", onCfgInput);
+$("cfgSecs").addEventListener("input", (e) => { if (e.target.type !== "checkbox") onCfgInput(e); });
+$("cfgSecs").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-reset]"); if (!b) return;
+  const f = META.schema.find((x) => x.path === b.dataset.reset);
+  setPath(CFG.draft, f.path, structuredClone(f.default)); cfgNotice = ""; renderConfig(); validateDraft();
+});
+$("cfgToc").addEventListener("click", (e) => { const a = e.target.closest("[data-jump]"); if (!a) return; e.preventDefault(); $(a.dataset.jump)?.scrollIntoView({behavior: "smooth"}); });
+$("cfgQ").oninput = renderConfig;
+$("cfgDiscard").onclick = () => { CFG.draft = structuredClone(CFG.applied); cfgError = ""; cfgNotice = ""; renderConfig(); };
+$("cfgDefaults").onclick = () => { CFG.draft = {}; for (const f of META.schema) setPath(CFG.draft, f.path, structuredClone(f.default)); cfgError = ""; cfgNotice = ""; renderConfig(); validateDraft(); };
+$("cfgApply").onclick = () => putConfig(false);
+$("cfgSave").onclick = () => putConfig(true);
+
+/* ---------- wiring ---------- */
+$("file").addEventListener("change", () => {
+  const f = $("file").files[0];
+  $("fileName").textContent = f ? `${f.name} (${mb(f.size)})` : "no file chosen";
+  updateButtons();
+});
+document.querySelector(".filebtn").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
+$("run").onclick = run;
+$("stop").onclick = stop;
+$("next").onclick = stepOne;
+$("pace").onchange = () => { if (pace() !== "step") drain(); updateButtons(); };
+$("filter").onchange = (e) => { filterVal = e.target.value; rerenderRows(); };
+$("msgBody").addEventListener("click", (e) => { const tr = e.target.closest("tr"); if (tr) selectMsg(S.msgs[tr.dataset.n - 1], false); });
+$("msgBody").addEventListener("keydown", (e) => { if (e.key === "Enter") { const tr = e.target.closest("tr"); if (tr) selectMsg(S.msgs[tr.dataset.n - 1], false); } });
+for (const [k, v] of Object.entries(NAMES)) $("filter").insertAdjacentHTML("beforeend", `<option value="${k}">${v}</option>`);
+
+S = freshState();
+showView(location.hash.slice(1));
+updateButtons();
+Promise.all([fetch("/api/meta").then((r) => r.json()), fetch("/api/config").then((r) => r.json())])
+  .then(([meta, cfg]) => { META = meta; buildFigure(meta.agent_info); resetView(); loadConfig(cfg); })
+  .catch(() => { buildFigure({}); resetView(); setStatus("Could not reach the demo server.", true); });
+</script>
+</body>
+</html>
