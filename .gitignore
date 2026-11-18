@@ -6,3 +6,4 @@ mazlog.config.json
 datasets/*
 !datasets/SOURCES.md
 tests/golden/real/
+.claude/
