@@ -15,8 +15,10 @@ from pathlib import Path
 
 from . import __version__
 from . import config as config_mod
-from .report import to_json, to_text
+from .governance import SEVERITY_ORDER
+from .report import to_json, to_text, with_min_level
 from .rules import RuleError
+from .timewindow import parse_time
 
 
 def _load_cfg(args) -> dict:
@@ -31,6 +33,9 @@ def cmd_analyze(args) -> int:
     from .pipeline import analyze_sync
 
     cfg = _load_cfg(args)
+    if [args.json].count("-") > 1:
+        print("mazlog: only one output can be written to standard output", file=sys.stderr)
+        return 2
     if args.file == "-":
         data, name = sys.stdin.buffer.read(), args.name or "stdin"
     else:
@@ -40,6 +45,23 @@ def cmd_analyze(args) -> int:
             return 2
         data, name = p.read_bytes(), args.name or p.name
 
+    window = {}
+    for option in ("from", "to"):
+        value = getattr(args, f"time_{option}")
+        if value:
+            try:
+                window[f"time_{option}"] = parse_time(value)
+            except ValueError:
+                print(f"mazlog: --{option}: '{value}' is not an ISO time such as 2026-11-17T14:00 or "
+                      "2026-11-17T14:00:00+01:00", file=sys.stderr)
+                return 2
+    if len(window) == 2 and bool(window["time_from"].tzinfo) != bool(window["time_to"].tzinfo):
+        print("mazlog: --from and --to must both have a UTC offset, or neither", file=sys.stderr)
+        return 2
+    if len(window) == 2 and window["time_from"] > window["time_to"]:
+        print("mazlog: --from is later than --to", file=sys.stderr)
+        return 2
+
     def obs(ev):
         if args.trace and ev["type"] == "message":
             m = ev["message"]
@@ -48,14 +70,21 @@ def cmd_analyze(args) -> int:
                   f"{m['content'].get('type', '')}{link}", file=sys.stderr)
 
     try:
-        rep = analyze_sync(data, name, cfg, observer=obs)
+        rep = analyze_sync(data, name, cfg, observer=obs, **window)
     except InputError as err:
         print(f"mazlog: input rejected: {err}", file=sys.stderr)
         return 2
-    if not args.quiet:
+    if args.min_level:
+        rep = with_min_level(rep, args.min_level)
+    outputs = {"json": lambda: json.dumps(to_json(rep, trace=args.trace), indent=2, default=str) + "\n"}
+    targets = {name: getattr(args, name) for name in outputs if getattr(args, name)}
+    if not args.quiet and "-" not in targets.values():
         print(to_text(rep, args.all), end="")
-    if args.json:
-        Path(args.json).write_text(json.dumps(to_json(rep, trace=args.trace), indent=2, default=str))
+    for name, target in targets.items():
+        if target == "-":
+            sys.stdout.write(outputs[name]())
+        else:
+            Path(target).write_text(outputs[name]())
     return 1 if args.fail_on_incident and rep["summary"]["incidents_detected"] else 0
 
 
@@ -115,10 +144,18 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--name", help="file name to report (and to guess the log type from), e.g. with stdin")
     a.add_argument("--set", action="append", metavar="PATH=VALUE",
                    help="override one setting for this run (repeatable), e.g. --set rules.web_scan_404.threshold=40")
-    a.add_argument("--json", metavar="OUT", help="write the full JSON report (findings, audit, trace)")
+    a.add_argument("--json", metavar="FILE", help="write the full report as JSON: incidents, findings, evidence "
+                   "lines and the Verifier audit. With - it goes to standard output, replacing the terminal report")
+    a.add_argument("--min-level", type=str.upper, choices=SEVERITY_ORDER, metavar="LEVEL",
+                   help="show and write only findings of this severity or higher: LOW, MEDIUM, HIGH or CRITICAL")
+    a.add_argument("--from", dest="time_from", metavar="TIME",
+                   help="analyze only events at or after this ISO time, e.g. 2026-11-17T14:00 (as written in "
+                        "the log) or 2026-11-17T14:00:00+01:00")
+    a.add_argument("--to", dest="time_to", metavar="TIME", help="analyze only events at or before this ISO time")
     a.add_argument("--all", action="store_true", help="list every incident, not only detected ones")
     a.add_argument("--quiet", "-q", action="store_true", help="print nothing (use with --json or the exit code)")
-    a.add_argument("--trace", action="store_true", help="print every agent message to stderr")
+    a.add_argument("--trace", action="store_true", help="print every agent message to stderr, and add the messages "
+                   "and the settings in effect to the JSON report")
     a.add_argument("--fail-on-incident", action="store_true", help="exit with 1 when an incident is detected")
     a.set_defaults(func=cmd_analyze)
 

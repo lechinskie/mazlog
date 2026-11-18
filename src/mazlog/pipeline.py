@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from datetime import datetime
 from typing import Any
 
 from . import config as config_mod
@@ -12,6 +13,7 @@ from .agents import (AGENT_ORDER, AnomalyDetector, Coordinator, Normalizer, Rela
                      Verifier, validate_input)
 from .bus import Bus, Observer
 from .report import to_json
+from .timewindow import restrict
 
 AGENT_INFO = {
     "coordinator": {"title": "1. Coordinator", "role": "Validates input, detects log type, splits into blocks, "
@@ -31,7 +33,8 @@ AGENT_INFO = {
 
 async def analyze(data: bytes | str, filename: str = "input.log", cfg: dict | None = None,
                   observer: Observer | None = None, delay_ms: int = 0,
-                  timeout: float = 600, extra_findings=None) -> dict[str, Any]:
+                  timeout: float = 600, extra_findings=None, time_from: datetime | None = None,
+                  time_to: datetime | None = None) -> dict[str, Any]:
     """Run one analysis and return the report as the agents built it.
 
     The returned report also holds what only mazlog itself needs (epoch times, per-stage counters, the
@@ -41,9 +44,12 @@ async def analyze(data: bytes | str, filename: str = "input.log", cfg: dict | No
     delay_ms        artificial pause per message, for live visualisation
     extra_findings  callable(events) -> findings appended to the Signature agent's output; lets tests and
                     demos feed deliberately wrong findings to the Verifier
+    time_from, time_to  analyze only the events inside this window; see timewindow.py
     """
     cfg = config_mod.validate(cfg or {})
     text = validate_input(data, filename, cfg)
+    if time_from or time_to:
+        text = restrict(text, cfg, time_from, time_to)
     run_id = uuid.uuid4().hex[:8]
     bus = Bus(run_id, observer, delay_ms)
     coordinator = Coordinator(bus, cfg)
@@ -66,6 +72,9 @@ async def analyze(data: bytes | str, filename: str = "input.log", cfg: dict | No
     report["run"].update(run_id=run_id, elapsed_s=round(elapsed, 4),
                          start_ts=norm.get("first_ts"), end_ts=norm.get("last_ts"))
     report["summary"]["events"] = norm.get("events", 0)
+    for key, bound in (("from", time_from), ("to", time_to)):
+        if bound:
+            report["run"][key] = bound.isoformat()
     report["config"] = cfg
     report["trace"] = bus.trace
     await bus.emit({"type": "report", "report": to_json(report)})

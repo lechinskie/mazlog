@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from .agents.relator import incident_of
+from .governance import SEVERITY_ORDER
+
 _RUN_INTERNAL = ("chunks", "chunk_size", "stages")
 _INCIDENT_INTERNAL = ("start", "end")
 _FINDING_INTERNAL = ("first_epoch", "last_epoch")
@@ -26,6 +29,29 @@ def to_json(rep: dict, trace: bool = False) -> dict[str, Any]:
     return out
 
 
+def with_min_level(rep: dict, level: str) -> dict[str, Any]:
+    """The report without the findings below `level` and without the incidents left with no finding.
+
+    An incident that loses findings is rebuilt from the ones that remain and keeps its id. The Verifier
+    audit and its counts in the summary still cover every finding.
+    """
+    floor = SEVERITY_ORDER.index(level)
+    incidents = []
+    for inc in rep["incidents"]:
+        kept = [f for f in inc["findings"] if SEVERITY_ORDER.index(f["severity"]) >= floor]
+        if kept:
+            incidents.append(inc if len(kept) == len(inc["findings"]) else {**incident_of(kept), "id": inc["id"]})
+    summary = {**rep["summary"], "incidents": len(incidents),
+               "incidents_detected": sum(1 for i in incidents if i["incident_detected"])}
+    return {**rep, "summary": summary, "incidents": incidents, "run": {**rep["run"], "min_level": level}}
+
+
+def _filters(run: dict) -> str:
+    parts = [f"{name} {run[key]}" for key, name in (("from", "events from"), ("to", "events to"),
+                                                     ("min_level", "findings at or above")) if run.get(key)]
+    return "; ".join(parts)
+
+
 def _window(start: str | None, end: str | None) -> str:
     if not start:
         return "-"
@@ -38,6 +64,8 @@ def to_text(rep: dict, show_all: bool = False) -> str:
     hidden = 0 if show_all else s["incidents"] - s["incidents_detected"]
     out = [f"{rep['run']['filename']}: {s['incidents_detected']} incident(s) detected"
            + (f", {hidden} not detected (--all lists them)" if hidden else "")]
+    if _filters(rep["run"]):
+        out.append(f"Filters: {_filters(rep['run'])}")
     for inc in rep["incidents"]:
         if not (show_all or inc["incident_detected"]):
             continue
