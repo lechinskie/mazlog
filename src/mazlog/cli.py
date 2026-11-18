@@ -93,6 +93,31 @@ def cmd_analyze(args) -> int:
     return 1 if args.fail_on_incident and rep["summary"]["incidents_detected"] else 0
 
 
+def cmd_explain(args) -> int:
+    from .explain import explain
+
+    cfg = _load_cfg(args)
+    if args.file and args.line:
+        print("mazlog: give the lines as arguments or with --file, not both", file=sys.stderr)
+        return 2
+    if args.line:
+        lines = [part for arg in args.line for part in arg.splitlines()]
+    elif args.file in (None, "-"):
+        lines = sys.stdin.read().splitlines()
+    else:
+        p = Path(args.file)
+        if not p.is_file():
+            print(f"mazlog: not a file: {p}", file=sys.stderr)
+            return 2
+        lines = p.read_text(errors="replace").splitlines()
+    lines = [line for line in lines if line.strip()]
+    if not lines:
+        print("mazlog: no log line to explain", file=sys.stderr)
+        return 2
+    print(explain(lines, cfg, config_mod.RULES), end="")
+    return 0
+
+
 def cmd_config(args) -> int:
     target = Path(args.config or config_mod.DEFAULT_CONFIG_FILE)
     action = args.action or "show"
@@ -167,6 +192,16 @@ def main(argv: list[str] | None = None) -> int:
                    "and the settings in effect to the JSON report")
     a.add_argument("--fail-on-incident", action="store_true", help="exit with 1 when an incident is detected")
     a.set_defaults(func=cmd_analyze)
+
+    e = sub.add_parser("explain", help="show how single log lines are parsed and which rules they concern",
+                       description="For each line: the log type, the fields mazlog reads from it, and the rules "
+                       "of that log type. A rule that decides on one event either matches the line or not. A "
+                       "rule that needs several events (a threshold, a time window, statistics) says what it "
+                       "needs. Lines are read from the arguments, from --file, or from standard input.")
+    e.add_argument("line", nargs="*", help="a log line, quoted")
+    e.add_argument("--file", "-f", metavar="FILE", help="read the lines from FILE (- for standard input)")
+    e.add_argument("--set", action="append", metavar="PATH=VALUE", help="override one setting (repeatable)")
+    e.set_defaults(func=cmd_explain)
 
     c = sub.add_parser("config", help="show, describe or change settings",
                        description="show: all settings in effect, as JSON. list [FILTER]: every setting with "

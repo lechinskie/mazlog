@@ -7,6 +7,8 @@ import pytest
 from mazlog import config as C
 from mazlog import governance as g
 from mazlog.cli import main as cli
+from mazlog.detectors import DETECTORS
+from mazlog.explain import NEEDS_MORE_EVENTS
 from mazlog.formats import to_ecs, to_navigator
 from mazlog.pipeline import analyze_sync
 from mazlog.timewindow import parse_time, restrict
@@ -185,3 +187,84 @@ def test_navigator_layer(samples, tmp_path, capsys):
     assert cli(["analyze", str(samples / "web_attack.log"), "--navigator", "-", "--min-level", "HIGH"]) == 0
     high = json.loads(capsys.readouterr().out)
     assert {t["techniqueID"] for t in high["techniques"]} == {"T1078", "T1110", "T1190", "T1552", "T1552.001"}
+
+
+# ------------------------------------------------------------------ explain
+SSH_FAILURE = "Nov 17 02:10:05 web01 sshd[4242]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2"
+SQLI = ('192.0.2.77 - - [17/Nov/2026:14:10:00 +0000] "GET /products?id=1%27%20OR%201=1-- HTTP/1.1" 200 5120 "-" '
+        '"sqlmap/1.7.2"')
+
+
+def explained(capsys, *argv) -> str:
+    assert cli(["explain", *argv]) == 0
+    return capsys.readouterr().out
+
+
+def test_explain_ssh_failure_line(capsys):
+    out = explained(capsys, SSH_FAILURE, "--set", "normalizer.default_year=2026")
+    assert out == f"""line 1: {SSH_FAILURE}
+  log type: syslog
+  event: auth_failure
+  time: 2026-11-17T02:10:05
+  severity: WARN
+  source_ip: 203.0.113.45
+  user: admin
+  host: web01
+  process: sshd
+  service: ssh
+  rules:
+    syslog_ssh_brute_force: needs more events: a failed SSH login; the rule needs 5 failed SSH logins from one IP within 60s
+    syslog_sudo_after_failures: needs more events: a failed authentication; the rule needs 3 by one user, then a successful sudo within 300s
+    any_rate_spike: needs more events: the rule compares the number of events per 60s window across the log
+    any_source_outlier: needs more events: the rule compares the number of events per source IP across the log
+    no match: syslog_service_account_escalation, syslog_off_hours_login, syslog_unknown_ip_login, syslog_process_crash
+"""
+
+
+def test_explain_web_sqli_line(capsys):
+    out = explained(capsys, SQLI, "--set", "rules.web_xss.enabled=false")
+    assert out.startswith(f"line 1: {SQLI}\n  log type: web\n  event: http_request\n"
+                          "  time: 2026-11-17T14:10:00+00:00\n  severity: INFO\n  source_ip: 192.0.2.77\n"
+                          "  method: GET\n  path: /products?id=1%27%20OR%201=1--\n  status: 200\n  size: 5120\n"
+                          "  user_agent: sqlmap/1.7.2\n  rules:\n")
+    assert ("    web_sql_injection: match, CONFIRMED, HIGH: 1 request(s) from 192.0.2.77 carrying SQL Injection "
+            "payloads; HTTP [200]: server answered with success.\n") in out
+    assert "    web_scanner_user_agent: match, SUSPICIOUS, MEDIUM: 1 request(s) from 192.0.2.77 with scanner" in out
+    assert "    web_large_response: needs more events: a 2xx response; the rule compares its size" in out
+    (silent,) = [line for line in out.splitlines() if line.startswith("    no match: ")]
+    assert "web_path_traversal" in silent and "web_scan_404" in silent and "web_sql_injection" not in silent
+    assert out.endswith("    disabled: web_xss\n") and "syslog_" not in out
+
+
+def test_explain_several_lines_from_a_file_or_stdin(tmp_path, capsys, monkeypatch):
+    lines = ["2026-11-17 10:00:00,000 ERROR payment failed: java.lang.IllegalStateException",
+             "    at com.shop.Pay.run(Pay.java:42)", "", "2026-11-17 10:00:01,000 DEBUG cache hit",
+             "Nov 17 03:00:00 web01 sshd[1]: Accepted password for deploy from 203.0.113.45 port 4022 ssh2",
+             "not a log line"]
+    path = tmp_path / "few.log"
+    path.write_text("\n".join(lines) + "\n")
+    out = explained(capsys, "--file", str(path), "--set", "normalizer.default_year=2026")
+    blocks = out.split("\n\n")
+    assert [b.splitlines()[0] for b in blocks] == [f"line {n}: {raw}" for n, raw in
+                                                  enumerate([x for x in lines if x], 1)]
+    assert "    app_exception: match, EXPLICIT, HIGH: 1x ERROR: payment failed" in blocks[0]
+    assert blocks[1].endswith("  rules: none of its own; it is reported with the error on line 1")
+    assert blocks[2].endswith("  not analyzed: DEBUG lines are dropped (normalizer.drop_debug)")
+    assert "    syslog_off_hours_login: match, SUSPICIOUS, MEDIUM: 1 successful login(s) as 'deploy'" in blocks[3]
+    assert "    syslog_ssh_brute_force: needs more events: a successful login; the rule needs 5 failed" in blocks[3]
+    assert blocks[4] == "line 5: not a log line\n  log type: unknown\n  not parsed: no rule sees this line\n"
+
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(SSH_FAILURE + "\n"))
+    assert explained(capsys).startswith(f"line 1: {SSH_FAILURE}\n  log type: syslog\n")
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(""))
+    assert cli(["explain"]) == 2
+    assert cli(["explain", "--file", str(tmp_path / "missing.log")]) == 2
+    capsys.readouterr()
+
+
+def test_explain_never_reports_a_match_for_a_rule_that_needs_several_events(capsys):
+    assert set(NEEDS_MORE_EVENTS) < set(DETECTORS)
+    several = {r.id for r in C.RULES.values() if r.detector in NEEDS_MORE_EVENTS}
+    out = explained(capsys, *[SSH_FAILURE] * 8, "--set", "normalizer.default_year=2026")
+    assert out.count("syslog_ssh_brute_force: needs more events") == 8
+    assert not any(f"{rule_id}: match" in out for rule_id in several)
