@@ -1,0 +1,35 @@
+{
+ "config": {
+  "normalizer": {
+   "default_year": 2026
+  }
+ },
+ "findings": [
+  {
+   "category": "Brute Force",
+   "tier": "CONFIRMED",
+   "severity": "HIGH",
+   "confidence": 99,
+   "mitre": [
+    "T1110.001",
+    "T1078"
+   ],
+   "entities": {
+    "ips": [
+     "203.0.113.9"
+    ],
+    "users": [
+     "admin"
+    ]
+   },
+   "evidence_lines": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ]
+  }
+ ]
+}

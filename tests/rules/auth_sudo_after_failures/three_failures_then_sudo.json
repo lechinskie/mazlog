@@ -1,0 +1,30 @@
+{
+ "config": {
+  "normalizer": {
+   "default_year": 2026
+  }
+ },
+ "findings": [
+  {
+   "category": "Privilege Escalation",
+   "tier": "CONFIRMED",
+   "severity": "HIGH",
+   "confidence": 99,
+   "mitre": [
+    "T1548.003"
+   ],
+   "entities": {
+    "ips": [],
+    "users": [
+     "deploy"
+    ]
+   },
+   "evidence_lines": [
+    1,
+    2,
+    3,
+    4
+   ]
+  }
+ ]
+}

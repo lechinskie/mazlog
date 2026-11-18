@@ -1,0 +1,38 @@
+{
+ "config": {
+  "normalizer": {
+   "default_year": 2026
+  }
+ },
+ "findings": [
+  {
+   "category": "Crash",
+   "tier": "EXPLICIT",
+   "severity": "CRITICAL",
+   "confidence": 93,
+   "mitre": [],
+   "entities": {
+    "ips": [],
+    "users": []
+   },
+   "evidence_lines": [
+    2,
+    3
+   ]
+  },
+  {
+   "category": "Crash",
+   "tier": "EXPLICIT",
+   "severity": "CRITICAL",
+   "confidence": 92,
+   "mitre": [],
+   "entities": {
+    "ips": [],
+    "users": []
+   },
+   "evidence_lines": [
+    4
+   ]
+  }
+ ]
+}

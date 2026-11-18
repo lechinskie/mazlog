@@ -1,0 +1,24 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Sensitive Data Exposure",
+   "tier": "CONFIRMED",
+   "severity": "HIGH",
+   "confidence": 97,
+   "mitre": [
+    "T1552.001"
+   ],
+   "entities": {
+    "ips": [
+     "192.0.2.77"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    1,
+    2
+   ]
+  }
+ ]
+}

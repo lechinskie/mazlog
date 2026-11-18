@@ -1,0 +1,4 @@
+Nov 17 09:00:00 web01 kernel: [ 1021.100000] eth0: link up
+Nov 17 09:05:00 web01 kernel: [ 1321.482211] nginx[4242]: segfault at 0 ip 00007f3a1c2b4f10 sp 00007ffd5e3a1b20 error 4 in nginx[400000+a0000]
+Nov 17 09:06:00 web01 kernel: [ 1381.482211] nginx[4250]: segfault at 0 ip 00007f3a1c2b4f10 sp 00007ffd5e3a1b20 error 4 in nginx[400000+a0000]
+Nov 17 09:30:00 web01 kernel: [ 2821.000100] Out of memory: Kill process 5120 (java) score 901 or sacrifice child

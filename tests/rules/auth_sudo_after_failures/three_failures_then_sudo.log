@@ -1,0 +1,4 @@
+Nov 17 10:00:00 web01 sudo: pam_unix(sudo:auth): authentication failure; logname=deploy uid=1050 euid=0 tty=/dev/pts/1 ruser=deploy rhost=  user=deploy
+Nov 17 10:00:07 web01 sudo: pam_unix(sudo:auth): authentication failure; logname=deploy uid=1050 euid=0 tty=/dev/pts/1 ruser=deploy rhost=  user=deploy
+Nov 17 10:00:14 web01 sudo: pam_unix(sudo:auth): authentication failure; logname=deploy uid=1050 euid=0 tty=/dev/pts/1 ruser=deploy rhost=  user=deploy
+Nov 17 10:00:30 web01 sudo:   deploy : TTY=pts/1 ; PWD=/home/deploy ; USER=root ; COMMAND=/bin/cat /etc/shadow

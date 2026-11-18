@@ -1,0 +1,43 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Scanning",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 66,
+   "mitre": [
+    "T1595.002"
+   ],
+   "entities": {
+    "ips": [
+     "198.51.100.23"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "category": "Scanning",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 62,
+   "mitre": [
+    "T1595.002"
+   ],
+   "entities": {
+    "ips": [
+     "198.51.100.24"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    4
+   ]
+  }
+ ]
+}

@@ -1,0 +1,31 @@
+{
+ "config": {
+  "normalizer": {
+   "default_year": 2026
+  }
+ },
+ "findings": [
+  {
+   "category": "Privilege Escalation",
+   "tier": "CONFIRMED",
+   "severity": "HIGH",
+   "confidence": 98,
+   "mitre": [
+    "T1078",
+    "T1548.003"
+   ],
+   "entities": {
+    "ips": [],
+    "users": [
+     "jhall",
+     "www-data"
+    ]
+   },
+   "evidence_lines": [
+    3,
+    5,
+    6
+   ]
+  }
+ ]
+}

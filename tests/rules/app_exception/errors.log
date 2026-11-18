@@ -1,0 +1,12 @@
+2026-11-17 09:00:00,000 INFO [main] OrderService - order 1001 created for customer 12
+2026-11-17 09:00:20,000 ERROR [http-nio-8080-exec-3] OrderService - Failed to reserve inventory
+java.lang.NullPointerException: Cannot invoke "Item.getSku()" because "item" is null
+	at com.shop.order.OrderService.reserveInventory(OrderService.java:142)
+	at com.shop.order.OrderController.create(OrderController.java:58)
+2026-11-17 09:00:50,000 ERROR [http-nio-8080-exec-3] OrderService - Failed to reserve inventory
+java.lang.NullPointerException: Cannot invoke "Item.getSku()" because "item" is null
+	at com.shop.order.OrderService.reserveInventory(OrderService.java:142)
+	at com.shop.order.OrderController.create(OrderController.java:58)
+2026-11-17 09:01:10,000 ERROR [main] PaymentClient - Payment gateway did not answer in time
+2026-11-17 09:01:30,000 CRITICAL [main] DataSource - Database connection pool at 100%, requests are queueing
+2026-11-17 09:02:00,000 FATAL [main] Application - java.lang.OutOfMemoryError: Java heap space - shutting down

@@ -1,0 +1,23 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Large Data Transfer",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 62,
+   "mitre": [
+    "T1213"
+   ],
+   "entities": {
+    "ips": [
+     "192.0.2.77"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    9
+   ]
+  }
+ ]
+}

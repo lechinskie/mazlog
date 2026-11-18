@@ -1,0 +1,115 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "SQL Injection",
+   "tier": "CONFIRMED",
+   "severity": "HIGH",
+   "confidence": 97,
+   "mitre": [
+    "T1190"
+   ],
+   "entities": {
+    "ips": [
+     "192.0.2.77"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    1,
+    2
+   ]
+  },
+  {
+   "category": "SQL Injection",
+   "tier": "CONTAINED",
+   "severity": "MEDIUM",
+   "confidence": 73,
+   "mitre": [
+    "T1190"
+   ],
+   "entities": {
+    "ips": [
+     "192.0.2.77"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    3
+   ]
+  },
+  {
+   "category": "XSS",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 62,
+   "mitre": [
+    "T1190"
+   ],
+   "entities": {
+    "ips": [
+     "192.0.2.77"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    4
+   ]
+  },
+  {
+   "category": "Path Traversal",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 62,
+   "mitre": [
+    "T1190"
+   ],
+   "entities": {
+    "ips": [
+     "192.0.2.77"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    5
+   ]
+  },
+  {
+   "category": "Path Traversal",
+   "tier": "CONTAINED",
+   "severity": "MEDIUM",
+   "confidence": 73,
+   "mitre": [
+    "T1190"
+   ],
+   "entities": {
+    "ips": [
+     "203.0.113.99"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    6
+   ]
+  },
+  {
+   "category": "Command Injection",
+   "tier": "CONTAINED",
+   "severity": "MEDIUM",
+   "confidence": 73,
+   "mitre": [
+    "T1190",
+    "T1059.004"
+   ],
+   "entities": {
+    "ips": [
+     "203.0.113.99"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    6
+   ]
+  }
+ ]
+}

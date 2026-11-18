@@ -1,0 +1,68 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Application Error",
+   "tier": "EXPLICIT",
+   "severity": "HIGH",
+   "confidence": 99,
+   "mitre": [],
+   "entities": {
+    "ips": [],
+    "users": []
+   },
+   "evidence_lines": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ]
+  },
+  {
+   "category": "Application Error",
+   "tier": "PARTIAL",
+   "severity": "MEDIUM",
+   "confidence": 63,
+   "mitre": [],
+   "entities": {
+    "ips": [],
+    "users": []
+   },
+   "evidence_lines": [
+    10
+   ]
+  },
+  {
+   "category": "Application Error",
+   "tier": "PARTIAL",
+   "severity": "HIGH",
+   "confidence": 63,
+   "mitre": [],
+   "entities": {
+    "ips": [],
+    "users": []
+   },
+   "evidence_lines": [
+    11
+   ]
+  },
+  {
+   "category": "Application Error",
+   "tier": "EXPLICIT",
+   "severity": "CRITICAL",
+   "confidence": 92,
+   "mitre": [],
+   "entities": {
+    "ips": [],
+    "users": []
+   },
+   "evidence_lines": [
+    12
+   ]
+  }
+ ]
+}

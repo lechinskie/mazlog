@@ -1,0 +1,3 @@
+Nov 17 09:00:00 web01 kernel: [ 1021.100000] eth0: link up
+Nov 17 09:01:00 web01 kernel: [ 1081.100000] EXT4-fs (sda1): mounted filesystem with ordered data mode
+Nov 17 09:02:00 web01 systemd[1]: Started Daily apt download activities.

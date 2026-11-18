@@ -1,0 +1,28 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Brute Force",
+   "tier": "CONTAINED",
+   "severity": "MEDIUM",
+   "confidence": 88,
+   "mitre": [
+    "T1110"
+   ],
+   "entities": {
+    "ips": [
+     "192.0.2.77"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ]
+  }
+ ]
+}

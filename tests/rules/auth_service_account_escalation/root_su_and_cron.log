@@ -1,0 +1,9 @@
+Nov 17 06:25:01 intranet-server CRON[22883]: pam_unix(cron:session): session opened for user root by (uid=0)
+Nov 17 06:25:05 intranet-server CRON[22883]: pam_unix(cron:session): session closed for user root
+Nov 17 09:00:00 intranet-server su[1200]: Successful su for postgres by root
+Nov 17 09:00:00 intranet-server su[1200]: + /dev/pts/0 root:postgres
+Nov 17 09:00:00 intranet-server su[1200]: pam_unix(su:session): session opened for user postgres by (uid=0)
+Nov 17 09:05:00 intranet-server su[1200]: pam_unix(su:session): session closed for user postgres
+Nov 17 09:30:00 intranet-server su[1300]: Successful su for root by alice
+Nov 17 09:30:00 intranet-server su[1300]: pam_unix(su:session): session opened for user root by alice(uid=1001)
+Nov 17 10:30:00 intranet-server sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/apt update

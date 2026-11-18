@@ -1,0 +1,32 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Scanning",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 80,
+   "mitre": [
+    "T1595.003"
+   ],
+   "entities": {
+    "ips": [
+     "198.51.100.23"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+   ]
+  }
+ ]
+}

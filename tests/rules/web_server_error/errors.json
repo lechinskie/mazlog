@@ -1,0 +1,34 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Server Error",
+   "tier": "PARTIAL",
+   "severity": "MEDIUM",
+   "confidence": 66,
+   "mitre": [],
+   "entities": {
+    "ips": [],
+    "users": []
+   },
+   "evidence_lines": [
+    1,
+    2
+   ]
+  },
+  {
+   "category": "Server Error",
+   "tier": "PARTIAL",
+   "severity": "MEDIUM",
+   "confidence": 63,
+   "mitre": [],
+   "entities": {
+    "ips": [],
+    "users": []
+   },
+   "evidence_lines": [
+    3
+   ]
+  }
+ ]
+}

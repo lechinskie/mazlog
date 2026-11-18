@@ -1,0 +1,25 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Web Shell",
+   "tier": "CONFIRMED",
+   "severity": "HIGH",
+   "confidence": 97,
+   "mitre": [
+    "T1505.003",
+    "T1059"
+   ],
+   "entities": {
+    "ips": [
+     "192.0.2.77"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    1,
+    2
+   ]
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Anomalous Source",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 84,
+   "mitre": [],
+   "entities": {
+    "ips": [
+     "198.51.100.23"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62
+   ]
+  }
+ ]
+}

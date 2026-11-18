@@ -1,0 +1,3 @@
+2026-11-17 09:00:00,000 INFO [main] OrderService - order 1001 created for customer 12
+2026-11-17 09:00:20,000 WARN [main] PaymentClient - retrying request 1/3
+2026-11-17 09:00:40,000 DEBUG [main] CacheManager - hit ratio 0.93

@@ -1,0 +1,8 @@
+Nov 17 04:17:01 intranet-server CRON[27001]: pam_unix(cron:session): session opened for user root by (uid=0)
+Nov 17 04:17:01 intranet-server CRON[27001]: pam_unix(cron:session): session closed for user root
+Nov 17 04:37:40 intranet-server su[27950]: Successful su for jhall by www-data
+Nov 17 04:37:40 intranet-server su[27950]: + /dev/pts/1 www-data:jhall
+Nov 17 04:37:40 intranet-server su[27950]: pam_unix(su:session): session opened for user jhall by (uid=33)
+Nov 17 04:38:06 intranet-server sudo:    jhall : TTY=pts/1 ; PWD=/var/www/html/wp-content/uploads/2022/01 ; USER=root ; COMMAND=/bin/cat /etc/shadow
+Nov 17 04:38:06 intranet-server sudo: pam_unix(sudo:session): session opened for user root by (uid=0)
+Nov 17 04:38:06 intranet-server sudo: pam_unix(sudo:session): session closed for user root
