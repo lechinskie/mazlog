@@ -1,11 +1,11 @@
-id = "auth_ssh_brute_force"
+id = "syslog_ssh_brute_force"
 title = "SSH brute force"
 status = "stable"
 description = "Repeated failed SSH logins from one IP. If a login from the same IP then succeeds, the finding is CONFIRMED; otherwise the attack is CONTAINED."
 level = "high"
 tags = ["attack.credential_access", "attack.t1110.001", "attack.initial_access", "attack.t1078"]
 references = ["Hmimou2025 Fig. 4", "Le2026 Fig. 9-b"]
-logsource = "auth"
+logsource = "syslog"
 falsepositives = ["A user or a script retrying a wrong password or key", "Monitoring probes that log in with invalid credentials"]
 
 [detection]

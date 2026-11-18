@@ -1,11 +1,11 @@
-id = "auth_off_hours_login"
+id = "syslog_off_hours_login"
 title = "Out-of-hours login"
 status = "stable"
 description = "Successful logins outside the business window."
 level = "medium"
 tags = ["attack.initial_access", "attack.t1078"]
 references = ["Hmimou2025 Fig. 4"]
-logsource = "auth"
+logsource = "syslog"
 falsepositives = ["On-call work, other time zones, scheduled jobs that log in over SSH"]
 
 [detection]

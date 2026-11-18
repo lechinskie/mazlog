@@ -111,9 +111,9 @@ def ssh_compromise(rng: random.Random) -> tuple[str, dict]:
                        "typo, one sudo typo and a CI login with the same 'deploy' account.",
         "config": CFG,
         "required": [
-            {"rule": "auth_ssh_brute_force", "entity": ip, "contains": "successful login"},
-            {"rule": "auth_sudo_after_failures", "entity": "deploy"},
-            {"rule": "auth_off_hours_login", "entity": "deploy"},
+            {"rule": "syslog_ssh_brute_force", "entity": ip, "contains": "successful login"},
+            {"rule": "syslog_sudo_after_failures", "entity": "deploy"},
+            {"rule": "syslog_off_hours_login", "entity": "deploy"},
         ],
         "optional": [
             {"rule": "any_rate_spike", "entity": ip},

@@ -17,7 +17,7 @@ from typing import Any
 from ..detectors import DETECTORS, Context
 
 RULES_DIR = Path(__file__).parent
-LOGSOURCES = ("auth", "web", "app", "any")  # the parser's log types, or "any"
+LOGSOURCES = ("syslog", "web", "app", "any")  # the parser's log types, or "any"
 STATUSES = ("stable", "test", "experimental")
 LEVELS = ("informational", "low", "medium", "high", "critical")
 _ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")

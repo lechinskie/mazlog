@@ -149,7 +149,7 @@ def main() -> None:
             continue
         results.append(r)
         per10k = 1e4 * r["detected"] / max(1, r["lines"])
-        line = (f"{r['name']:<22} {r['log_type']:<5} {r['lines']:>8} lines  {r['findings']:>4} findings  "
+        line = (f"{r['name']:<22} {r['log_type']:<6} {r['lines']:>8} lines  {r['findings']:>4} findings  "
                 f"{r['detected']:>3} detected ({per10k:.1f}/10k lines)")
         if r["labeled"] and r["attack_lines"]:
             line += (f"  | attack {'FOUND' if r['attack_detected'] else 'MISSED'}, false alarms {r['detected_false']}, "

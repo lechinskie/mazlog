@@ -4,15 +4,15 @@ Rule logic stays in code because most of it is stateful or statistical (sliding 
 baselines); the rule files carry the metadata and the parameters.
 """
 
-from . import anomaly, app, auth, web
+from . import anomaly, app, syslog, web
 from .base import Context, Detector, Param
 
 # Rules are evaluated in this order, which also numbers the findings of a run.
 DETECTORS: dict[str, Detector] = {d.name: d for d in (
-    auth.ssh_failure_burst, auth.sudo_after_failures, web.http_404_burst, web.url_payload,
-    web.user_agent_substring, web.served_path_match, web.script_in_upload_dir, auth.service_account_session,
-    web.response_size_outlier, web.http_login_failure_burst, web.http_5xx_burst, auth.login_outside_hours,
-    auth.login_outside_allowlist, auth.crash_event, app.app_error_template, web.http_5xx_by_path,
+    syslog.ssh_failure_burst, syslog.sudo_after_failures, web.http_404_burst, web.url_payload,
+    web.user_agent_substring, web.served_path_match, web.script_in_upload_dir, syslog.service_account_session,
+    web.response_size_outlier, web.http_login_failure_burst, web.http_5xx_burst, syslog.login_outside_hours,
+    syslog.login_outside_allowlist, syslog.crash_event, app.app_error_template, web.http_5xx_by_path,
     anomaly.rate_zscore, anomaly.source_zscore,
 )}
 

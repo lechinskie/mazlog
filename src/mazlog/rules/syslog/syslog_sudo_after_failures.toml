@@ -1,11 +1,11 @@
-id = "auth_sudo_after_failures"
+id = "syslog_sudo_after_failures"
 title = "Sudo after failed authentications"
 status = "stable"
 description = "Successful sudo after several failed authentications (SSH or sudo) of the same user."
 level = "high"
 tags = ["attack.privilege_escalation", "attack.t1548.003"]
 references = ["Hmimou2025 Sec. III-C"]
-logsource = "auth"
+logsource = "syslog"
 falsepositives = ["A user mistyping the sudo password several times"]
 
 [detection]

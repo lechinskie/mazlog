@@ -1,4 +1,4 @@
-"""Detectors for auth/syslog events (sshd, sudo, su, kernel)."""
+"""Detectors for syslog events (sshd, sudo, su, kernel)."""
 
 from __future__ import annotations
 

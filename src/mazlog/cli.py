@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
                     help=f"configuration JSON (default: ./{config_mod.DEFAULT_CONFIG_FILE} if present, else built-in defaults)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    a = sub.add_parser("analyze", help="analyze a log file", description="Analyze one log file (auth/syslog, "
+    a = sub.add_parser("analyze", help="analyze a log file", description="Analyze one log file (syslog such as auth.log, "
                        "Apache/Nginx access log, application log or JSON lines). Use - to read standard input.")
     a.add_argument("file", help="log file, or - for standard input")
     a.add_argument("--name", help="file name to report (and to guess the log type from), e.g. with stdin")

@@ -3,7 +3,7 @@
 Event schema (Le2026 Header Formatter + Hmimou2025 normalization):
     line        1-based line number in the original file
     raw         the original line, verbatim
-    log_type    auth | web | app | unknown
+    log_type    syslog | web | app | unknown
     event_type  e.g. auth_failure, auth_success, sudo_success, http_request, app_log, stack_frame
     timestamp   ISO 8601
     epoch       float seconds (naive times are read as UTC; only differences matter)
@@ -104,7 +104,7 @@ def detect_line_type(line: str) -> str:
     if WEB.match(line):
         return "web"
     if SYSLOG_CLASSIC.match(line) or SYSLOG_ISO.match(line):
-        return "auth"
+        return "syslog"
     if APP.match(line) or line.lstrip().startswith("{"):
         return "app"
     return "unknown"
@@ -145,7 +145,7 @@ def parse_syslog(line_no: int, raw: str, year: int) -> dict[str, Any] | None:
         dt = _parse_iso(m["ts"])
         if dt is None:
             return None
-    ev = _base(line_no, raw, "auth")
+    ev = _base(line_no, raw, "syslog")
     ev.update(_dt_fields(dt))
     proc, msg = m["proc"], m["msg"]
     ev["message"] = msg

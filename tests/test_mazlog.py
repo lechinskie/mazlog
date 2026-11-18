@@ -84,14 +84,14 @@ def test_guard_blocked_attack_cannot_be_high():
 
 # ------------------------------------------------------------------ config and input validation
 def test_config_validation():
-    assert C.validate({})["rules"]["auth_ssh_brute_force"]["threshold"] == 5
-    cfg = C.validate({"rules": {"auth_ssh_brute_force": {"threshold": "7"}}})
-    assert cfg["rules"]["auth_ssh_brute_force"]["threshold"] == 7
-    for bad in ({"rules": {"auth_ssh_brute_force": {"threshold": 0}}},
-                {"rules": {"auth_off_hours_login": {"start": "25:00"}}},
-                {"rules": {"auth_off_hours_login": {"start": "19:00", "end": "08:00"}}},
-                {"rules": {"auth_off_hours_login": {"weekdays": [7]}}},
-                {"rules": {"auth_unknown_ip_login": {"allowlist": ["not-an-ip"]}}},
+    assert C.validate({})["rules"]["syslog_ssh_brute_force"]["threshold"] == 5
+    cfg = C.validate({"rules": {"syslog_ssh_brute_force": {"threshold": "7"}}})
+    assert cfg["rules"]["syslog_ssh_brute_force"]["threshold"] == 7
+    for bad in ({"rules": {"syslog_ssh_brute_force": {"threshold": 0}}},
+                {"rules": {"syslog_off_hours_login": {"start": "25:00"}}},
+                {"rules": {"syslog_off_hours_login": {"start": "19:00", "end": "08:00"}}},
+                {"rules": {"syslog_off_hours_login": {"weekdays": [7]}}},
+                {"rules": {"syslog_unknown_ip_login": {"allowlist": ["not-an-ip"]}}},
                 {"rules": {"web_sensitive_file": {"patterns": ["("]}}},
                 {"rules": {"web_shell": {"script_pattern": "["}}},
                 {"verifier": {"low_max": 70}}):
@@ -148,7 +148,7 @@ def test_ssh_incident_is_correlated(samples):
                        {"normalizer": {"default_year": 2026}})
     inc = rep["incidents"][0]
     assert inc["incident_detected"] and inc["correlated"]
-    assert {"auth_ssh_brute_force", "auth_sudo_after_failures", "auth_off_hours_login"} <= set(inc["rules"])
+    assert {"syslog_ssh_brute_force", "syslog_sudo_after_failures", "syslog_off_hours_login"} <= set(inc["rules"])
     assert {"T1110.001", "T1078", "T1548.003"} <= {m["id"] for m in inc["mitre"]}
     # the daytime CI login with the same account is not pulled in (outside the correlation window)
     assert "10.0.0.50" not in inc["entities"]["ips"]
@@ -225,13 +225,13 @@ def test_config_changes_behaviour(samples):
     text = (samples / "ssh_compromise.log").read_text()
     base = {"normalizer": {"default_year": 2026}}
     strict = copy.deepcopy(base)
-    strict["rules"] = {"auth_ssh_brute_force": {"threshold": 50}, "auth_sudo_after_failures": {"enabled": False}}
+    strict["rules"] = {"syslog_ssh_brute_force": {"threshold": 50}, "syslog_sudo_after_failures": {"enabled": False}}
     rules = {f["rule"] for i in analyze_sync(text, "a.log", strict)["incidents"] for f in i["findings"]}
-    assert "auth_ssh_brute_force" not in rules and "auth_sudo_after_failures" not in rules
+    assert "syslog_ssh_brute_force" not in rules and "syslog_sudo_after_failures" not in rules
     loose = copy.deepcopy(base)
-    loose["rules"] = {"auth_ssh_brute_force": {"threshold": 3, "window_s": 3600}}
+    loose["rules"] = {"syslog_ssh_brute_force": {"threshold": 3, "window_s": 3600}}
     rules = [f for i in analyze_sync(text, "a.log", loose)["incidents"] for f in i["findings"]
-             if f["rule"] == "auth_ssh_brute_force"]
+             if f["rule"] == "syslog_ssh_brute_force"]
     assert any("198.51.100.7" in f["entities"]["ips"] for f in rules)
 
 

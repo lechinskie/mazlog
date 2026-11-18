@@ -1,11 +1,11 @@
-id = "auth_process_crash"
+id = "syslog_process_crash"
 title = "Process crash"
 status = "stable"
 description = "Segmentation faults, general protection faults, kernel panics and out-of-memory kills in syslog."
 level = "critical"
 tags = []
 references = ["Hmimou2025 Fig. 4", "Le2026"]
-logsource = "auth"
+logsource = "syslog"
 falsepositives = ["Crashes of buggy software without any attacker involved"]
 
 [detection]

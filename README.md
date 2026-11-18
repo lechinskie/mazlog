@@ -9,7 +9,7 @@ It supports these log types:
 
 | Log | Examples | What it looks for |
 |---|---|---|
-| Linux auth / syslog | `/var/log/auth.log`, `/var/log/secure` | SSH brute force, a login after failures, sudo abuse, off-hours logins, unknown IPs |
+| Syslog | `/var/log/auth.log`, `/var/log/secure` | SSH brute force, a login after failures, sudo abuse, off-hours logins, unknown IPs |
 | Web access (Apache/Nginx combined or common) | `access.log`, `ssl_access_log` | SQLi, XSS, path traversal, command injection, scanners, exposure of `.env`/`.git`, data dumps, login attacks, 5xx bursts |
 | Application logs | `2026-11-17 10:00:01,123 ERROR ...` | repeated exceptions, crashes, timeouts |
 | JSON lines | one JSON object per line | as above, depending on the fields |
@@ -84,8 +84,8 @@ Settings missing from the file use their defaults, so the file only needs the va
 mazlog config list                     # every setting: current value, default, description, source
 mazlog config list brute_force         # filter
 mazlog config get rules.web_login_brute_force.threshold
-mazlog config set rules.web_login_brute_force.threshold=10 rules.auth_off_hours_login.start=07:00
-mazlog config set 'rules.auth_unknown_ip_login.allowlist=["10.0.0.0/8","192.168.0.0/16"]'
+mazlog config set rules.web_login_brute_force.threshold=10 rules.syslog_off_hours_login.start=07:00
+mazlog config set 'rules.syslog_unknown_ip_login.allowlist=["10.0.0.0/8","192.168.0.0/16"]'
 mazlog config set rules.web_scan_404.enabled=false
 mazlog config show                     # the effective settings as JSON
 mazlog config init                     # write every default to the file
@@ -104,10 +104,10 @@ The settings you will most likely tune:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `rules.auth_ssh_brute_force.threshold` / `.window_s` | 5 / 60 | SSH failures from one IP that count as brute force |
+| `rules.syslog_ssh_brute_force.threshold` / `.window_s` | 5 / 60 | SSH failures from one IP that count as brute force |
 | `rules.web_login_brute_force.threshold` / `.window_s` | 5 / 60 | the same for refused web logins |
-| `rules.auth_off_hours_login.start` / `.end` / `.weekdays` | 08:00 / 18:00 / Mon–Fri | business hours |
-| `rules.auth_unknown_ip_login.allowlist` | empty (rule inactive) | networks that count as known |
+| `rules.syslog_off_hours_login.start` / `.end` / `.weekdays` | 08:00 / 18:00 / Mon–Fri | business hours |
+| `rules.syslog_unknown_ip_login.allowlist` | empty (rule inactive) | networks that count as known |
 | `rules.web_sensitive_file.patterns` | `.env`, `.git/`, `*.sql`, ... | paths that must never be served |
 | `anomaly.z_threshold` | 3.0 | how unusual a spike must be |
 | `relator.correlation_window_s` | 600 | findings closer than this, sharing an IP or user, form one incident |
@@ -116,12 +116,12 @@ The settings you will most likely tune:
 ## Rules
 
 Every detection is a rule with a stable id. Each finding in a report names its rule in the `rule` field.
-A rule is one TOML file, `src/mazlog/rules/<logsource>/<id>.toml`, where the logsource is `auth`, `web`,
+A rule is one TOML file, `src/mazlog/rules/<logsource>/<id>.toml`, where the logsource is `syslog`, `web`,
 `app`, or `any` for rules that work on every log type; the id starts with the logsource.
 
 | Log source | Rules |
 |---|---|
-| auth | `auth_ssh_brute_force`, `auth_sudo_after_failures`, `auth_service_account_escalation`, `auth_off_hours_login`, `auth_unknown_ip_login`, `auth_process_crash` |
+| syslog | `syslog_ssh_brute_force`, `syslog_sudo_after_failures`, `syslog_service_account_escalation`, `syslog_off_hours_login`, `syslog_unknown_ip_login`, `syslog_process_crash` |
 | web | `web_scan_404`, `web_scanner_user_agent`, `web_attack_payload`, `web_sensitive_file`, `web_shell`, `web_large_response`, `web_login_brute_force`, `web_error_burst`, `web_server_error` |
 | app | `app_exception` |
 | any | `any_rate_spike`, `any_source_outlier` |
@@ -179,7 +179,7 @@ Use from Python:
 
 ```python
 from mazlog.pipeline import analyze_sync
-cfg = {"rules": {"auth_ssh_brute_force": {"threshold": 10}}}
+cfg = {"rules": {"syslog_ssh_brute_force": {"threshold": 10}}}
 report = analyze_sync(open("auth.log", "rb").read(), "auth.log", cfg)
 for inc in report["incidents"]:
     print(inc["id"], inc["severity"], inc["incident_detected"], inc["entities"])
