@@ -109,7 +109,7 @@ The settings you will most likely tune:
 | `rules.syslog_off_hours_login.start` / `.end` / `.weekdays` | 08:00 / 18:00 / Mon–Fri | business hours |
 | `rules.syslog_unknown_ip_login.allowlist` | empty (rule inactive) | networks that count as known |
 | `rules.web_sensitive_file.patterns` | `.env`, `.git/`, `*.sql`, ... | paths that must never be served |
-| `anomaly.z_threshold` | 3.0 | how unusual a spike must be |
+| `rules.any_rate_spike.z_threshold` / `rules.any_source_outlier.z_threshold` | 3.0 | how unusual a window or a source must be |
 | `relator.correlation_window_s` | 600 | findings closer than this, sharing an IP or user, form one incident |
 | `coordinator.max_file_mb` | 500 | largest accepted file (it needs about 15x the file size in RAM) |
 

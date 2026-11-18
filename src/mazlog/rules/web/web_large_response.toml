@@ -1,7 +1,7 @@
 id = "web_large_response"
 title = "Large response (data leak)"
 status = "stable"
-description = "A response much larger than usual for its path. The baseline is the path's median size, or the site-wide median when the path has fewer than anomaly.min_samples requests."
+description = "A response much larger than usual for its path. The baseline is the path's median size, or the site-wide median when the path has fewer than min_samples requests."
 level = "medium"
 tags = ["attack.collection", "attack.t1213"]
 references = ["mazlog (user decision)"]
@@ -12,3 +12,4 @@ falsepositives = ["Legitimate exports, backups and large downloads on rarely use
 detector = "response_size_outlier"
 factor = 10.0
 min_mb = 5.0
+min_samples = 5

@@ -1,7 +1,7 @@
 id = "any_source_outlier"
 title = "Source outlier"
 status = "stable"
-description = "A source IP with far more events than the other sources (robust z-score on the log scale). Tuned by the anomaly.* settings."
+description = "A source IP with far more events than the other sources (robust z-score on the log scale)."
 level = "medium"
 tags = []
 references = ["Hmimou2025 Fig. 4"]
@@ -10,3 +10,6 @@ falsepositives = ["Reverse proxies, load balancers, monitoring and NAT gateways"
 
 [detection]
 detector = "source_zscore"
+z_threshold = 3.0
+min_samples = 5
+min_events = 10

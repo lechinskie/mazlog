@@ -1,7 +1,7 @@
 id = "any_rate_spike"
 title = "Event rate spike"
 status = "stable"
-description = "A time window with far more events than the other windows of the log (z-score). Tuned by the anomaly.* settings."
+description = "A time window with far more events than the other windows of the log (z-score)."
 level = "medium"
 tags = []
 references = ["Hmimou2025 Fig. 4"]
@@ -10,3 +10,7 @@ falsepositives = ["Batch jobs, backups, deployments and traffic peaks"]
 
 [detection]
 detector = "rate_zscore"
+window_s = 60
+z_threshold = 3.0
+min_samples = 5
+min_events = 10

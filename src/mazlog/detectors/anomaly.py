@@ -1,7 +1,6 @@
 """Statistical detectors, run by the Anomaly agent on events that have a timestamp.
 
-They read the anomaly.* settings (window, z threshold, minimum samples and events) instead of rule
-parameters, because both share them. Findings are SUSPICIOUS: abnormal, but no proof of an attack.
+Findings are SUSPICIOUS: abnormal, but no proof of an attack.
 """
 
 from __future__ import annotations
@@ -11,11 +10,17 @@ import statistics
 from collections import Counter, defaultdict
 
 from .. import governance as g
-from .base import Context, detector
+from .base import Context, Param, detector
 
 
-def _finding(ctx: Context, rule, category: str, evs: list[dict], z: float, description: str, ips: list) -> dict:
-    thr = ctx.cfg["anomaly"]["z_threshold"]
+Z_THRESHOLD = Param("z_threshold", "float", "z-score threshold", "Flag scores at or above this value.", 0.5, 100)
+MIN_EVENTS = Param("min_events", "int", "Min events", "Events a flagged window or source must contain. On sparse "
+                   "logs most windows are empty, so a single event would otherwise score above the threshold.",
+                   1, 1000000)
+
+
+def _finding(ctx: Context, rule, category: str, evs: list[dict], z: float, thr: float, description: str,
+             ips: list) -> dict:
     shown = sorted(evs, key=lambda e: e["line"])[:ctx.max_evidence]
     ips = sorted({i for i in ips if i})
     users = sorted({e["user"] for e in evs if e.get("user")})
@@ -33,11 +38,16 @@ def _finding(ctx: Context, rule, category: str, evs: list[dict], z: float, descr
     }
 
 
-@detector(agent="anomaly")
+@detector(
+    Param("window_s", "int", "Window (s)", "Length of the time windows in which events are counted.", 1, 86400),
+    Z_THRESHOLD,
+    Param("min_samples", "int", "Min windows", "Windows the log must span before scores are computed.", 2, 100000),
+    MIN_EVENTS,
+    agent="anomaly",
+)
 def rate_zscore(ctx: Context, rule, p: dict) -> list[dict]:
     """Events per time window, classic z-score across all windows of the log."""
-    a = ctx.cfg["anomaly"]
-    win, thr, min_n, min_ev = a["window_s"], a["z_threshold"], a["min_samples"], a["min_events"]
+    win, thr, min_n, min_ev = p["window_s"], p["z_threshold"], p["min_samples"], p["min_events"]
     if not ctx.events:
         return []
     buckets: dict[int, list[dict]] = defaultdict(list)
@@ -68,14 +78,20 @@ def rate_zscore(ctx: Context, rule, p: dict) -> list[dict]:
         dominant = ip if ip and ip_n >= 0.5 * len(evs) else None
         shown = [e for e in evs if e["source_ip"] == dominant] if dominant else evs
         out.append(_finding(
-            ctx, rule, "Anomalous Volume", shown, z,
+            ctx, rule, "Anomalous Volume", shown, z, thr,
             f"{len(evs)} events in {len(run) * win}s vs. mean {mean:.1f} per {win}s window "
             f"(z={z:.1f})" + (f"; {ip_n} from {dominant}." if dominant else "."),
             [dominant] if dominant else []))
     return out
 
 
-@detector(agent="anomaly")
+@detector(
+    Z_THRESHOLD,
+    Param("min_samples", "int", "Min sources", "Source IPs the log must contain before scores are computed.",
+          2, 100000),
+    MIN_EVENTS,
+    agent="anomaly",
+)
 def source_zscore(ctx: Context, rule, p: dict) -> list[dict]:
     """Events per source IP, robust (median/MAD) z-score of log(count) across sources.
 
@@ -83,8 +99,7 @@ def source_zscore(ctx: Context, rule, p: dict) -> list[dict]:
     log because per-IP volume in web traffic is heavy-tailed, so on the raw scale almost every busy client
     is an outlier.
     """
-    a = ctx.cfg["anomaly"]
-    thr, min_n, min_ev = a["z_threshold"], a["min_samples"], a["min_events"]
+    thr, min_n, min_ev = p["z_threshold"], p["min_samples"], p["min_events"]
     per_src: dict[str, list[dict]] = defaultdict(list)
     for e in ctx.events:
         if e["source_ip"]:
@@ -106,7 +121,7 @@ def source_zscore(ctx: Context, rule, p: dict) -> list[dict]:
             z = (logs[ip] - mean) / sd if sd else 0.0
         if z >= thr and n >= min_ev:
             out.append(_finding(
-                ctx, rule, "Anomalous Source", per_src[ip], z,
+                ctx, rule, "Anomalous Source", per_src[ip], z, thr,
                 f"{ip} produced {n} events vs. median {math.exp(med):.0f} per source "
                 f"(robust z on log scale = {z:.1f}).", [ip]))
     return out

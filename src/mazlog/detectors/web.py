@@ -174,10 +174,12 @@ def script_in_upload_dir(ctx: Context, rule, p: dict) -> list[dict]:
 @detector(
     Param("factor", "float", "Times the baseline", "Flag responses at least this many times the baseline size.", 1, 1e9),
     Param("min_mb", "float", "Min size (MB)", "Never flag responses smaller than this.", 0, 1e6),
+    Param("min_samples", "int", "Min requests per path", "A path with fewer 2xx requests is compared with the "
+          "site-wide median instead of its own.", 2, 100000),
 )
 def response_size_outlier(ctx: Context, rule, p: dict) -> list[dict]:
-    """The baseline is the path's median size, or the site-wide median below anomaly.min_samples requests."""
-    min_n = ctx.cfg["anomaly"]["min_samples"]
+    """The baseline is the path's median size, or the site-wide median below `min_samples` requests."""
+    min_n = p["min_samples"]
     ok = [e for e in ctx.web if 200 <= e["extra"]["status"] < 300]
     if not ok:
         return []

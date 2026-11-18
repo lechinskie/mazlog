@@ -102,9 +102,9 @@ def test_config_validation():
 def test_config_save_load(tmp_path):
     p = tmp_path / "c.json"
     cfg = C.defaults()
-    cfg["anomaly"]["z_threshold"] = 2.5
+    cfg["rules"]["any_rate_spike"]["z_threshold"] = 2.5
     C.save(cfg, p)
-    assert C.load(p)["anomaly"]["z_threshold"] == 2.5
+    assert C.load(p)["rules"]["any_rate_spike"]["z_threshold"] == 2.5
 
 
 def test_input_validation():
