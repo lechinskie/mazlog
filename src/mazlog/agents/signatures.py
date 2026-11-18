@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 
+from .. import config
 from ..bus import INFORM, Message
 from ..rules import run_rules
 from .base import SIGNATURES, VERIFIER, Agent
@@ -30,7 +31,7 @@ class SignatureDetector(Agent):
             await self.set_state("working", f"{len(self.events)} events buffered")
         elif c["type"] == "end":
             await self.set_state("working", f"matching rules on {len(self.events)} events")
-            findings = await asyncio.to_thread(run_rules, self.name, self.events, self.cfg)
+            findings = await asyncio.to_thread(run_rules, self.name, self.events, self.cfg, config.RULES)
             if self.extra_findings:
                 findings += self.extra_findings(self.events)
             if findings:

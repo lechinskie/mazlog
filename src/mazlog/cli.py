@@ -16,6 +16,7 @@ from pathlib import Path
 from . import __version__
 from . import config as config_mod
 from .report import to_text
+from .rules import RuleError
 
 
 def _load_cfg(args) -> dict:
@@ -132,7 +133,11 @@ def main(argv: list[str] | None = None) -> int:
 
     args = ap.parse_args(argv)
     try:
+        config_mod.use_rules(config_mod.user_rules_dir(args.config))
         return args.func(args)
+    except RuleError as err:
+        print(f"mazlog: rule error: {err}", file=sys.stderr)
+        return 2
     except config_mod.ConfigError as err:
         print(f"mazlog: configuration error: {err}", file=sys.stderr)
         return 2

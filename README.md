@@ -160,6 +160,35 @@ mazlog analyze access.log --set rules.web_scan_404.threshold=40     # this run o
 Rule files are validated when mazlog starts: unknown fields, a missing parameter, a wrong type, a value out
 of range or a regular expression that does not compile stop it with the file name and the reason.
 
+### Your own rules
+
+Put rule files in `rules.d/` next to the config file: `./rules.d/` by default, or `/etc/mazlog/rules.d/`
+with `--config /etc/mazlog/mazlog.config.json`. They use the same format and the builtin detectors.
+
+- The file is named `<id>.toml` and the id starts with its logsource, e.g. `rules.d/web_template_injection.toml`.
+- A file whose id is a builtin rule's id replaces that rule. To change more than a parameter of a builtin
+  rule, copy its file from `src/mazlog/rules/` into `rules.d/` and edit the copy.
+- Your rules get settings like the builtin ones (`rules.<id>.enabled`, `rules.<id>.<parameter>`) and appear
+  in `mazlog config list`.
+- An invalid file stops mazlog with the file name and the reason.
+
+```toml
+# rules.d/web_template_injection.toml
+id = "web_template_injection"
+title = "Web template injection"
+status = "experimental"
+description = "Template expressions in the request target."
+level = "high"
+tags = ["attack.initial_access", "attack.t1190"]
+logsource = "web"
+
+[detection]
+detector = "url_payload"
+category = "Template Injection"
+blocked_statuses = [403, 406, 429, 444]
+patterns = ['\{\{.*\}\}', '\$\{.*\}']
+```
+
 ## How it works
 
 Six agents run concurrently. They talk only through FIPA-ACL messages on an asyncio bus. A message has the

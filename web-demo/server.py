@@ -71,6 +71,7 @@ def create_app(config_path: str | None = None) -> FastAPI:
 
     app = FastAPI(title="mazlog web demo", docs_url="/api/docs", lifespan=lifespan)
     cfg_file = Path(config_path) if config_path else Path(config_mod.DEFAULT_CONFIG_FILE)
+    config_mod.use_rules(config_mod.user_rules_dir(cfg_file))
     state = {"cfg": config_mod.load(config_path, must_exist=False)}
     uploads: dict[str, dict] = {}
 

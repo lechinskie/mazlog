@@ -24,9 +24,10 @@ from pathlib import Path
 from typing import Any
 
 from .detectors import DETECTORS
-from .rules import Rule, RuleError, builtin_rules
+from .rules import Rule, RuleError, builtin_rules, load_rules
 
 DEFAULT_CONFIG_FILE = "mazlog.config.json"
+USER_RULES_DIR = "rules.d"
 TYPES = ("int", "float", "bool", "str", "time", "regex", "list[str]", "list[int]", "list[regex]", "list[cidr]")
 
 
@@ -210,9 +211,25 @@ def _rule_fields(rule: Rule) -> list[Field]:
     return fields
 
 
-RULES = builtin_rules()
-SCHEMA: list[Field] = SETTINGS + [f for rule_id in sorted(RULES) for f in _rule_fields(RULES[rule_id])]
-FIELDS = {f.path: f for f in SCHEMA}
+RULES: dict[str, Rule] = {}  # the rules in use, in evaluation order
+SCHEMA: list[Field] = []
+FIELDS: dict[str, Field] = {}
+
+
+def use_rules(user_dir: str | Path | None = None) -> None:
+    """Use the builtin rules plus the rule files in `user_dir`, and rebuild the settings from them."""
+    global RULES, SCHEMA, FIELDS
+    rules = load_rules(Path(user_dir)) if user_dir and Path(user_dir).is_dir() else builtin_rules()
+    schema = SETTINGS + [f for rule_id in sorted(rules) for f in _rule_fields(rules[rule_id])]
+    RULES, SCHEMA, FIELDS = rules, schema, {f.path: f for f in schema}
+
+
+def user_rules_dir(config_path: str | Path | None = None) -> Path:
+    """The user rule directory: rules.d/ next to the config file."""
+    return Path(config_path or DEFAULT_CONFIG_FILE).parent / USER_RULES_DIR
+
+
+use_rules()
 
 
 def defaults() -> dict:

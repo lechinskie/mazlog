@@ -66,21 +66,19 @@ def parse_rule(path: Path) -> Rule:
         if not isinstance(data.get(key), str) or not data[key].strip():
             raise bad(f"'{key}' is required and must be a non-empty string")
     for key in _STRING_LISTS:
-        if not isinstance(data.get(key), list) or not all(isinstance(x, str) and x for x in data[key]):
-            raise bad(f"'{key}' is required and must be a list of strings")
+        data.setdefault(key, [])
+        if not isinstance(data[key], list) or not all(isinstance(x, str) and x for x in data[key]):
+            raise bad(f"'{key}' must be a list of strings")
     if not _ID_RE.match(data["id"]):
         raise bad(f"id '{data['id']}' must be lowercase words joined by underscores")
     if data["logsource"] not in LOGSOURCES:
         raise bad(f"logsource must be one of {', '.join(LOGSOURCES)}")
-    if path.stem != data["id"] or path.parent.name != data["logsource"] \
-            or not data["id"].startswith(data["logsource"] + "_"):
-        raise bad("a rule lives in <logsource>/<id>.toml and its id starts with '<logsource>_'")
+    if path.stem != data["id"] or not data["id"].startswith(data["logsource"] + "_"):
+        raise bad("the file must be named <id>.toml and the id must start with '<logsource>_'")
     if data["status"] not in STATUSES:
         raise bad(f"status must be one of {', '.join(STATUSES)}")
     if data["level"] not in LEVELS:
         raise bad(f"level must be one of {', '.join(LEVELS)}")
-    if not data["references"]:
-        raise bad("'references' must name at least one source")
     for tag in data["tags"]:
         if not _TAG_RE.match(tag):
             raise bad(f"tag '{tag}' must look like attack.t1110 or attack.credential_access")
@@ -103,12 +101,21 @@ def parse_rule(path: Path) -> Rule:
                 detector=det.name, params=params, path=path)
 
 
-def load_rules(root: Path = RULES_DIR) -> dict[str, Rule]:
-    """Parse every rule file under `root`, in evaluation order (detector order, then id)."""
+def load_rules(user_dir: Path | None = None) -> dict[str, Rule]:
+    """The builtin rules plus the rule files of `user_dir`, in evaluation order (detector order, then id).
+
+    A user rule replaces the builtin rule that has the same id.
+    """
     rules: dict[str, Rule] = {}
-    for path in sorted(root.glob("*/*.toml")):
+    for path in sorted(RULES_DIR.glob("*/*.toml")):
         rule = parse_rule(path)
+        if path.parent.name != rule.logsource:
+            raise RuleError(f"{path}: a builtin rule lives in <logsource>/<id>.toml")
         rules[rule.id] = rule
+    if user_dir is not None:
+        for path in sorted(user_dir.glob("*.toml")):
+            rule = parse_rule(path)
+            rules[rule.id] = rule
     order = list(DETECTORS)
     return dict(sorted(rules.items(), key=lambda kv: (order.index(kv[1].detector), kv[0])))
 
@@ -118,11 +125,11 @@ def builtin_rules() -> dict[str, Rule]:
     return load_rules()
 
 
-def run_rules(agent: str, events: list[dict], cfg: dict) -> list[dict]:
+def run_rules(agent: str, events: list[dict], cfg: dict, rules: dict[str, Rule]) -> list[dict]:
     """Findings of every enabled rule run by `agent`, in evaluation order."""
     ctx = Context(events, cfg, agent)
     out: list[dict] = []
-    for rule in builtin_rules().values():
+    for rule in rules.values():
         det, params = DETECTORS[rule.detector], cfg["rules"][rule.id]
         if det.agent == agent and params["enabled"]:
             out += det.run(ctx, rule, params)
