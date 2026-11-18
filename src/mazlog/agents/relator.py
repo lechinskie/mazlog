@@ -34,12 +34,14 @@ def correlate(findings: list[dict], window: float) -> list[list[dict]]:
         gap = max(a["first_epoch"], b["first_epoch"]) - min(a["last_epoch"], b["last_epoch"])
         return gap <= window
 
+    keys = [{("ip", x) for x in f["entities"]["ips"]} | {("user", x) for x in f["entities"]["users"]}
+            for f in findings]
     for i, a in enumerate(findings):
-        ka = {("ip", x) for x in a["entities"]["ips"]} | {("user", x) for x in a["entities"]["users"]}
+        ka = keys[i]
+        if not ka:
+            continue
         for j in range(i + 1, len(findings)):
-            b = findings[j]
-            kb = {("ip", x) for x in b["entities"]["ips"]} | {("user", x) for x in b["entities"]["users"]}
-            if ka & kb and close(a, b):
+            if not ka.isdisjoint(keys[j]) and close(a, findings[j]):
                 parent[find(i)] = find(j)
     groups: dict[int, list[dict]] = {}
     for i, f in enumerate(findings):
