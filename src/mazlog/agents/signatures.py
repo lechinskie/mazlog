@@ -1,10 +1,4 @@
-"""3. Signature detector: replaces the Suricata/RegEx stage of Hmimou2025 with mazlog's rules.
-
-Runs every enabled rule whose detector belongs to this agent (see mazlog/rules/ and mazlog/detectors/).
-The rules follow Hmimou2025 Fig. 4 (repeated failures, unknown IPs, out-of-hours access, system errors,
-known signatures, sudo after failed authentications) and Le2026 Fig. 9-b (confidence tiers, categories,
-MITRE ATT&CK mapping); each rule file names its own sources.
-"""
+"""3. Signature detector: runs every enabled rule whose detector belongs to this agent."""
 
 from __future__ import annotations
 

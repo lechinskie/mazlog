@@ -4,7 +4,7 @@ status = "stable"
 description = "Successful sudo after several failed authentications (SSH or sudo) of the same user."
 level = "high"
 tags = ["attack.privilege_escalation", "attack.t1548.003"]
-references = ["Hmimou2025 Sec. III-C"]
+references = ["Hmimou et al., IEEE Access 13 (2025), doi:10.1109/ACCESS.2025.3602681, Sec. III-C"]
 logsource = "syslog"
 falsepositives = ["A user mistyping the sudo password several times"]
 

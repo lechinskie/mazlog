@@ -4,7 +4,6 @@ status = "stable"
 description = "A response much larger than usual for its path. The baseline is the path's median size, or the site-wide median when the path has fewer than min_samples requests."
 level = "medium"
 tags = ["attack.collection", "attack.t1213"]
-references = ["mazlog (user decision)"]
 logsource = "web"
 falsepositives = ["Legitimate exports, backups and large downloads on rarely used paths"]
 

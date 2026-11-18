@@ -1,6 +1,7 @@
 import asyncio
 import copy
 import json
+import re
 
 import pytest
 
@@ -26,7 +27,7 @@ def finding(**kw):
 CFG = C.defaults()
 
 
-# ------------------------------------------------------------------ hallucination guard (Le2026)
+# ------------------------------------------------------------------ Verifier audit
 def test_guard_rejects_fabricated_evidence():
     rec = g.audit_finding(finding(evidence=[{"line": 2, "text": "Accepted password for root"}]), ORIG, CFG)
     assert rec["status"] == "FAIL" and rec["checks"]["verbatim"] == "FAIL"
@@ -117,9 +118,9 @@ def test_unknown_config_keys_warn_and_are_ignored(tmp_path, capsys):
                              "colour": "red"}))
     cfg = C.load(p)
     err = capsys.readouterr().err
-    for key in ("anomaly.z_threshold", "rules.auth_ssh_brute_force", "rules.web_scan_404.burst", "colour"):
-        assert f"unknown setting '{key}' ignored" in err
-    assert err.count("warning") == 4 and cfg["rules"]["web_scan_404"]["threshold"] == 40
+    assert err == (f"mazlog: warning: {p}: unknown settings ignored: anomaly.z_threshold, "
+                   "rules.auth_ssh_brute_force, rules.web_scan_404.burst, colour\n")
+    assert cfg["rules"]["web_scan_404"]["threshold"] == 40
     assert cli(["--config", str(p), "config", "get", "rules.web_scan_404.threshold"]) == 0
     p.write_text(json.dumps({"rules": {"web_scan_404": {"threshold": 0}}}))
     assert cli(["--config", str(p), "config", "show"]) == 2
@@ -265,10 +266,10 @@ def test_terminal_report_centres_on_incidents(samples):
     assert f"  {finding['rule']}: {finding['description']}\n" in text
     assert "    lines 29, 32-35, 37-38\n" in text and f"    {line['line']}: {line['text']}\n" in text
     assert "Verifier rejected 2 finding(s): T-1, T-3\n" in text
-    assert rep["narrative"] not in text and other["id"] not in text
+    assert rep["narrative"] is None and other["id"] not in text
     assert f"{other['id']}  {other['severity']}" in to_text(rep, show_all=True)
     assert "markdown" not in rep and "recommend" not in json.dumps(rep).lower()
-    assert "Written by the model." in to_text({**rep, "narrative": "Written by the model.", "narrative_source": "llm:test"})
+    assert "Written by the model." in to_text({**rep, "narrative": "Written by the model."})
 
 
 # ------------------------------------------------------------------ command line
@@ -303,4 +304,8 @@ def test_cli_config(tmp_path, capsys):
     assert cli(["--config", str(cfg), "config", "list", "web_login_brute_force.threshold"]) == 0
     out = capsys.readouterr().out
     assert "rules.web_login_brute_force.threshold = 10" in out and "(default 5)" in out
-    assert "[source: mazlog]" in out
+    assert "mazlog" not in out and "source" not in out
+    assert cli(["--config", str(cfg), "config", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "[Le et al. 2026, Fig. 13]" in out and "[Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b]" in out
+    assert not re.search(r"mazlog|user decision|project default|Le2026|Hmimou2025", out)

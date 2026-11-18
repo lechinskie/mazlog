@@ -1,9 +1,4 @@
-"""4. Anomaly detector: simple statistics for behaviour no signature covers.
-
-Hmimou2025 Fig. 4: "detects unusual patterns over time (high frequency of events in a short space of
-time...)". Runs the rules whose detector belongs to this agent (mazlog/detectors/anomaly.py) on the events
-that have a timestamp.
-"""
+"""4. Anomaly detector: runs the statistical rules on the events that have a timestamp."""
 
 from __future__ import annotations
 

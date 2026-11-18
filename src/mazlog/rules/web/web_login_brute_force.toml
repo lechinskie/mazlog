@@ -4,7 +4,7 @@ status = "stable"
 description = "Refused logins over HTTP from one IP inside the window. A later 2xx on the same login path from that IP makes it CONFIRMED."
 level = "high"
 tags = ["attack.credential_access", "attack.t1110", "attack.initial_access", "attack.t1078"]
-references = ["mazlog (user decision)", "Le2026 Fig. 9-b (Credential Stuffing category)"]
+references = ["Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b"]
 logsource = "web"
 falsepositives = ["Many users behind one NAT address mistyping passwords", "API clients retrying with an expired token"]
 

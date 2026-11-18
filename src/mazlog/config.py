@@ -1,15 +1,10 @@
 """Settings: schema, defaults, validation, load and save.
 
 A setting is addressed by a dotted path. There are two kinds:
-  - non-rule settings (coordinator.*, normalizer.*, signatures.*, anomaly.*, verifier.*, relator.*),
+  - general settings (coordinator.*, normalizer.*, signatures.*, anomaly.*, verifier.*, relator.*),
     declared here;
   - rule settings, rules.<rule-id>.enabled and rules.<rule-id>.<parameter>, generated from the rule files
-    (mazlog/rules/) and the parameters their detectors declare. The rule file gives the default.
-
-Every setting names where its value comes from:
-  - "Le2026"     -> Le, Mac Nguyen & Tran, iCMR 2026 (arXiv:2611.10612)
-  - "Hmimou2025" -> Hmimou et al., IEEE Access 13, 2025 (doi:10.1109/ACCESS.2025.3602681)
-  - "mazlog"     -> project default (the papers do not define a value)
+    and the parameters their detectors declare. The rule file gives the default.
 """
 
 from __future__ import annotations
@@ -37,67 +32,63 @@ class Field:
     default: Any
     type: str  # one of TYPES
     label: str
-    description: str
-    source: str = "mazlog"
+    description: str = ""
     min: float | None = None  # for lists: bounds of each item
     max: float | None = None
+    source: str = ""  # the publication that defines the value, if any
 
+
+LE_TIERS = "Le et al. 2026, Fig. 9-b"
+LE_GUARD = "Le et al. 2026, Fig. 13"
 
 SETTINGS: list[Field] = [
     Field("coordinator.chunk_size", 200, "int", "Block size (lines)",
-          "Lines per block sent from the Coordinator to the Normalizer.", "mazlog", 10, 1_000_000),
+          "Lines per block sent from the Coordinator to the Normalizer.", 10, 1_000_000),
     Field("coordinator.max_chunks", 100, "int", "Max blocks per run",
-          "For large files the block size grows so a run has at most this many blocks "
-          "(keeps the agent conversation readable).", "mazlog", 1, 100000),
+          "For large files the block size grows so that a run has at most this many blocks.", 1, 100000),
     Field("coordinator.max_file_mb", 500.0, "float", "Max file size (MB)",
-          "Input validation: larger files are refused. Needs about 15x the file size in RAM while analysing (measured: 134 MB log -> 1.9 GB).",
-          "mazlog", 0.01, 8192),
-    Field("coordinator.allowed_extensions", [".log", ".txt", ".json", ".csv"], "list[str]",
-          "Accepted extensions",
-          "Input validation: supported formats. Empty list accepts any extension. Files without an "
-          "extension (ssl_access_log, secure) or with only a rotation number (access_log.1) are always "
-          "accepted and judged by content.",
-          "Hmimou2025 Fig. 4"),
-    Field("normalizer.drop_debug", True, "bool", "Drop DEBUG lines",
-          "Eliminate standard debugging lines before analysis.", "Hmimou2025 Fig. 4"),
+          "Larger files are refused. An analysis needs about 15 times the file size in memory.", 0.01, 8192),
+    Field("coordinator.allowed_extensions", [".log", ".txt", ".json", ".csv"], "list[str]", "Accepted extensions",
+          "An empty list accepts any extension. Files without an extension (ssl_access_log, secure) or with "
+          "only a rotation number (access_log.1) are always accepted."),
+    Field("normalizer.drop_debug", True, "bool", "Drop DEBUG lines", "DEBUG lines are not analyzed."),
     Field("normalizer.default_year", 0, "int", "Year for syslog lines",
-          "Classic syslog timestamps have no year. 0 = current year.", "mazlog", 0, 9999),
+          "Classic syslog timestamps have no year. 0 = current year.", 0, 9999),
     Field("signatures.max_evidence_lines", 10, "int", "Max evidence lines per finding",
-          "Evidence lines attached to each finding (the full count is still reported).", "mazlog", 1, 1000),
+          "Evidence lines kept per finding. The finding still counts every matching event.", 1, 1000),
     Field("signatures.ignore_fallback_page", True, "bool", "Ignore catch-all page",
-          "Single-page apps answer unknown paths with their app shell (HTTP 200, always the same size). "
-          "A response whose size is served 2xx for many different paths is that page, not the file. "
-          "Used by the web_sensitive_file and web_shell rules.", "mazlog"),
+          "Single-page apps answer unknown paths with the same page (HTTP 200, always the same size). Such a "
+          "response is not the requested file, so web_sensitive_file and web_shell skip it."),
     Field("signatures.fallback_min_paths", 50, "int", "Catch-all page: min paths",
-          "A response size seen on at least this many distinct 2xx paths is treated as the catch-all page.",
-          "mazlog", 2, 1000000),
-    Field("anomaly.enabled", True, "bool", "Anomaly detector", "Statistical detector.", "Hmimou2025 Fig. 4"),
-    Field("verifier.contained_cap", 92, "int", "Cap: CONTAINED",
-          "Blocked/dropped attacks never exceed this confidence.", "Le2026 Fig. 9-b, 13", 0, 100),
-    Field("verifier.suspicious_min", 60, "int", "SUSPICIOUS lower bound",
-          "Below this a finding is reclassified as LOW.", "Le2026 Fig. 9-b", 0, 100),
-    Field("verifier.suspicious_max", 84, "int", "Cap: SUSPICIOUS", "", "Le2026 Fig. 9-b", 0, 100),
-    Field("verifier.low_max", 59, "int", "Cap: LOW", "Noise / inconclusive.", "Le2026 Fig. 9-b", 0, 100),
-    Field("verifier.single_source_cap", 95, "int", "Cap: single-source",
-          "Findings backed by a single evidence line never exceed this.", "Le2026 Fig. 13", 0, 100),
-    Field("verifier.max_confidence", 99, "int", "Absolute cap", "Confidence is never 100%.", "Le2026 Fig. 13", 0, 100),
-    Field("verifier.app_partial_cap", 74, "int", "Cap: application without diagnostics",
-          "Errors without an explicit code/exception stay below 75%.", "Le2026 (hardware/app analysts)", 0, 100),
+          "A response size served with 2xx on at least this many distinct paths is the catch-all page.",
+          2, 1000000),
+    Field("anomaly.enabled", True, "bool", "Anomaly detector", "Run the statistical rules (any_*)."),
+    Field("verifier.contained_cap", 92, "int", "Max confidence: CONTAINED",
+          "A blocked attack never exceeds this confidence.", 0, 100, LE_TIERS),
+    Field("verifier.suspicious_min", 60, "int", "Min confidence: SUSPICIOUS",
+          "Below this value a finding is reclassified as LOW.", 0, 100, LE_TIERS),
+    Field("verifier.suspicious_max", 84, "int", "Max confidence: SUSPICIOUS", "", 0, 100, LE_TIERS),
+    Field("verifier.low_max", 59, "int", "Max confidence: LOW", "", 0, 100, LE_TIERS),
+    Field("verifier.single_source_cap", 95, "int", "Max confidence: one evidence line",
+          "A finding backed by a single evidence line never exceeds this confidence.", 0, 100, LE_GUARD),
+    Field("verifier.max_confidence", 99, "int", "Max confidence", "No finding reaches 100%.", 0, 100, LE_GUARD),
+    Field("verifier.app_partial_cap", 74, "int", "Max confidence: error without diagnostics",
+          "An application error without an error code, exception name or stack trace stays below 75%.",
+          0, 100, "Le et al. 2026, Fig. 10"),
     Field("verifier.critical_keywords",
           ["segfault", "segmentation fault", "core dumped", "kernel panic", "panic", "crash",
            "corrupt", "outofmemory", "out of memory", "oom-killer", "shutting down", "outage",
            "service unavailable", "fatal"],
           "list[str]", "CRITICAL evidence keywords",
-          "CRITICAL is kept only when the evidence shows a crash, data corruption or outage.",
-          "Le2026 Hallucination Guard"),
+          "CRITICAL is kept only when an evidence line contains one of these: a crash, data corruption or an "
+          "outage.", source=LE_GUARD),
     Field("relator.correlation_window_s", 600, "int", "Correlation window (s)",
-          "Findings sharing an IP or user and closer than this form one incident.",
-          "mazlog (entity+time correlation: Hmimou2025 Sec. III-E)", 1, 604800),
-    Field("relator.llm.enabled", False, "bool", "Local LLM summary",
-          "Ask a local Ollama model to write the narrative from verified findings only.", "mazlog"),
-    Field("relator.llm.endpoint", "http://localhost:11434/api/generate", "str", "Ollama endpoint", "", "mazlog"),
-    Field("relator.llm.model", "llama3.2:3b", "str", "Model", "", "mazlog"),
-    Field("relator.llm.timeout_s", 60, "int", "LLM timeout (s)", "", "mazlog", 1, 600),
+          "Findings that share an IP or a user and are closer than this form one incident.", 1, 604800),
+    Field("relator.llm.enabled", False, "bool", "LLM narrative",
+          "Ask a local Ollama model to summarize the verified findings."),
+    Field("relator.llm.endpoint", "http://localhost:11434/api/generate", "str", "Ollama endpoint"),
+    Field("relator.llm.model", "llama3.2:3b", "str", "Ollama model"),
+    Field("relator.llm.timeout_s", 60, "int", "LLM timeout (s)", "", 1, 600),
 ]
 
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -195,10 +186,9 @@ def _rule_fields(rule: Rule) -> list[Field]:
     """The settings of one rule: `enabled` plus one per detector parameter, defaults from the rule file."""
     det = DETECTORS[rule.detector]
     fields = [Field(f"rules.{rule.id}.enabled", True, "bool", rule.title, rule.description,
-                    "; ".join(rule.references))]
+                    source="; ".join(rule.references))]
     for p in det.params:
-        f = Field(f"rules.{rule.id}.{p.name}", rule.params[p.name], p.type, f"{rule.title}: {p.label}",
-                  p.description, p.source, p.min, p.max)
+        f = Field(f"rules.{rule.id}.{p.name}", rule.params[p.name], p.type, p.label, p.description, p.min, p.max)
         try:
             if _coerce(f, f.default) != f.default:
                 raise ConfigError(f"{f.path}: expected {p.type}")
@@ -295,8 +285,9 @@ def load(path: str | Path | None = None, must_exist: bool = True) -> dict:
     except json.JSONDecodeError as e:
         raise ConfigError(f"{p}: invalid JSON ({e})") from None
     cfg = validate(user)
-    for key in unknown_keys(user):
-        print(f"mazlog: warning: {p}: unknown setting '{key}' ignored", file=sys.stderr)
+    unknown = unknown_keys(user)
+    if unknown:
+        print(f"mazlog: warning: {p}: unknown settings ignored: {', '.join(unknown)}", file=sys.stderr)
     return cfg
 
 

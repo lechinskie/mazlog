@@ -23,7 +23,6 @@ class Param:
     description: str = ""
     min: float | None = None
     max: float | None = None
-    source: str = "mazlog"
 
 
 @dataclass(frozen=True)

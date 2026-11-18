@@ -1,4 +1,4 @@
-"""2. Normalizer: Le2026 Header/Body/Tail Formatters + Hmimou2025 ELK normalization stage."""
+"""2. Normalizer: parses the lines of each block into events and sends them to both detectors."""
 
 from __future__ import annotations
 

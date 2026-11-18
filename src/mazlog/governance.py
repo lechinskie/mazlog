@@ -1,34 +1,33 @@
-"""Security definitions taken from the reference papers and the Verifier's audit logic.
+"""Confidence tiers, severities and the Verifier's audit.
 
-Confidence governance (Le2026, Fig. 9-b "Senior SOC Forensic Analyst"):
+Confidence tiers (Le et al. 2026, Fig. 9-b):
     CONFIRMED  (>95%)    successful breach, e.g. "200 OK" after SQLi
     CONTAINED  (cap 92%) high-fidelity attacks BLOCKED/DROPPED
     SUSPICIOUS (60-84%)  scanning, 404s without clear payload
     LOW        (<60%)    noise / inconclusive
-Hallucination Guard (Le2026, Fig. 13): verbatim evidence, no evidence gap,
+Audit (Le et al. 2026, Fig. 13, Hallucination Guard): verbatim evidence, no evidence gap,
 not >92 for BLOCKED, not >95 for single-source, never 100, domain isolation,
 CRITICAL only for crashes / data corruption / outages with evidence.
-Aggregator (Le2026): Incident_Detected only when severity is HIGH or CRITICAL
-and the forensic audit did not FAIL.
+Detection (Le et al. 2026, Aggregator): an incident is detected only when its severity is HIGH or
+CRITICAL and the audit did not FAIL.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-# Domains (Le2026 Body Formatter: Hardware, Network, Security, Application)
+# Domains (Le et al. 2026, Body Formatter)
 SECURITY = "SECURITY"
 APPLICATION = "APPLICATION"
 NETWORK = "NETWORK"
 HARDWARE = "HARDWARE"
 
-# Security confidence tiers (Le2026 Fig. 9-b)
 CONFIRMED = "CONFIRMED"
 CONTAINED = "CONTAINED"
 SUSPICIOUS = "SUSPICIOUS"
 LOW = "LOW"
-# Application tiers (Le2026 hardware/app analysts: >90 only for explicit error codes,
-# <75 when diagnostic data is missing)
+# Application tiers (Le et al. 2026, Fig. 10): above 90 only with an explicit error code, below 75 when
+# diagnostic data is missing
 EXPLICIT = "EXPLICIT"
 PARTIAL = "PARTIAL"
 
@@ -42,7 +41,7 @@ AGENT_DOMAINS = {
     "anomaly": {SECURITY},
 }
 
-# MITRE ATT&CK techniques used by the rules (Le2026 requires ATT&CK mapping).
+# Names of the MITRE ATT&CK techniques the builtin rules use.
 MITRE = {
     "T1110": "Brute Force",
     "T1110.001": "Brute Force: Password Guessing",
@@ -61,8 +60,7 @@ MITRE = {
 
 
 def propose_confidence(tier: str, evidence_count: int, strength: float = 0.0) -> int:
-    """Detector-side confidence proposal. The Verifier enforces the caps afterwards,
-    exactly like the analyst -> guard -> aggregator chain of Le2026."""
+    """The confidence a detector proposes; the Verifier enforces the caps afterwards."""
     n = max(1, evidence_count)
     if tier == CONFIRMED:
         return min(99, 96 + (n - 1))
@@ -79,7 +77,7 @@ def propose_confidence(tier: str, evidence_count: int, strength: float = 0.0) ->
 
 # ------------------------------------------------------------------ Verifier audit
 def audit_finding(f: dict[str, Any], originals: list[str], cfg: dict) -> dict[str, Any]:
-    """Run the Hallucination Guard checks on one finding.
+    """Audit one finding.
 
     Returns an audit record. status: PASS | CORRECTED | FAIL. On PASS/CORRECTED the
     finding's confidence/severity/tier are updated in place.

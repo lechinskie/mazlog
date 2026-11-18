@@ -4,7 +4,7 @@ status = "stable"
 description = "Many 404 responses for one IP: content discovery or scanning without a clear payload."
 level = "medium"
 tags = ["attack.reconnaissance", "attack.t1595.003"]
-references = ["Le2026 Fig. 9-b"]
+references = ["Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b"]
 logsource = "web"
 falsepositives = ["Crawlers following broken links", "A client requesting many assets removed by a deployment"]
 

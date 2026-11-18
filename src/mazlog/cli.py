@@ -82,7 +82,7 @@ def cmd_config(args) -> int:
             changed = "" if cur == f.default else f"   (default {json.dumps(f.default)})"
             rng = f" [{f.min:g}..{f.max:g}]" if f.min is not None and f.max is not None else ""
             print(f"{f.path} = {json.dumps(cur)}{changed}")
-            print(f"    {f.label}{rng}. {f.description}".rstrip() + f"  [source: {f.source}]")
+            print(f"    {f.label}{rng}. {f.description}".rstrip() + (f"  [{f.source}]" if f.source else ""))
     elif action == "get":
         for path in args.items:
             print(json.dumps(config_mod.get(cfg, path)))
@@ -123,8 +123,8 @@ def main(argv: list[str] | None = None) -> int:
     a.set_defaults(func=cmd_analyze)
 
     c = sub.add_parser("config", help="show, describe or change settings",
-                       description="show: effective settings as JSON. list [FILTER]: every setting with its "
-                                   "description and source. get PATH. set PATH=VALUE ...: change and save. "
+                       description="show: all settings in effect, as JSON. list [FILTER]: every setting with "
+                                   "its description. get PATH. set PATH=VALUE ...: change and save. "
                                    "init: create a config file without overrides.")
     c.add_argument("action", nargs="?", choices=["show", "list", "get", "set", "init"])
     c.add_argument("items", nargs="*")

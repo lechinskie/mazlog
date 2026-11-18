@@ -12,7 +12,7 @@ from .base import Context, Param, detector, message_template
 @detector(
     Param("explicit_pattern", "regex", "Explicit diagnostics", "Regular expression (case-insensitive) for an "
           "exception name or error code in the message. Errors matching it, or followed by a stack trace, are "
-          "EXPLICIT; the others are PARTIAL.", source="Le2026 (hardware/app analysts)"),
+          "EXPLICIT; the others are PARTIAL."),
 )
 def app_error_template(ctx: Context, rule, p: dict) -> list[dict]:
     """ERROR and CRITICAL messages grouped by template, with their stack traces."""

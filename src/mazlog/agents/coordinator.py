@@ -1,4 +1,4 @@
-"""1. Coordinator (dispatcher): Hmimou2025 Task Dispatcher + Le2026 Log Segmenter."""
+"""1. Coordinator: validates the input, detects the log type and sends the log in blocks to the Normalizer."""
 
 from __future__ import annotations
 

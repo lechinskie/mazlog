@@ -38,7 +38,7 @@ def _count_lines(path: Path) -> int:
 
 
 def faulty_findings(events: list[dict]) -> list[dict]:
-    """Three deliberately wrong findings, to show the Verifier (Le2026 Hallucination Guard) catching them."""
+    """Three deliberately wrong findings, to show the Verifier catching them."""
     if not events:
         return []
     e = events[0]

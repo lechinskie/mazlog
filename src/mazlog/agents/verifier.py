@@ -1,4 +1,4 @@
-"""5. Verifier (guard): Le2026 Hallucination Guard + governance correction of the Aggregator.
+"""5. Verifier: audits every finding (the Hallucination Guard of Le et al. 2026, Fig. 13).
 
 Rejects findings whose evidence is missing or not verbatim, or that leave the agent's domain;
 lowers overconfident scores and misaligned severities instead of rejecting them.

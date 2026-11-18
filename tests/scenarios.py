@@ -1,4 +1,5 @@
-"""Synthetic scenarios with ground truth, used by the test suite and to score mazlog (Hmimou2025 Table 4).
+"""Synthetic scenarios with ground truth, used by the test suite and to score mazlog with the metrics of
+Hmimou et al. 2025, Table 4.
 
 Regenerate the files and print the scores with:  python tests/scenarios.py [--out DIR]
 

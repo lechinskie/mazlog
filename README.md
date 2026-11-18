@@ -3,18 +3,18 @@
 A multi-agent security log analyzer. Give it a log file. It reports what happened, which IPs and
 accounts were involved and how sure it is. Every claim in the report quotes the log lines it is based on.
 
-It is based on Hmimou et al. (IEEE Access, 2025) and Le et al. (iCMR 2026). Both papers are in `papers/`.
-
 It supports these log types:
 
 | Log | Examples | What it looks for |
 |---|---|---|
-| Syslog | `/var/log/auth.log`, `/var/log/secure` | SSH brute force, a login after failures, sudo abuse, off-hours logins, unknown IPs |
-| Web access (Apache/Nginx combined or common) | `access.log`, `ssl_access_log` | SQLi, XSS, path traversal, command injection, scanners, exposure of `.env`/`.git`, data dumps, login attacks, 5xx bursts |
-| Application logs | `2026-11-17 10:00:01,123 ERROR ...` | repeated exceptions, crashes, timeouts |
-| JSON lines | one JSON object per line | as above, depending on the fields |
+| Syslog | `/var/log/auth.log`, `/var/log/secure` | SSH brute force, a login after failures, sudo abuse, service account escalation, off-hours logins, unknown IPs, crashes |
+| Web access (Apache/Nginx combined or common) | `access.log`, `ssl_access_log` | SQL injection, XSS, path traversal, command injection, scanners, web shells, exposure of `.env`/`.git`, large downloads, login brute force, 5xx bursts |
+| Application logs | `2026-11-17 10:00:01,123 ERROR ...` | errors and exceptions, with their stack traces |
+| JSON lines | one JSON object per line | the same as application logs |
 
-The core uses only the Python standard library (Python 3.11 or later).
+Every log type is also checked for event rate spikes and for sources with far more events than the others.
+
+mazlog needs Python 3.11 or later and no other package.
 
 ## Install
 
@@ -79,16 +79,16 @@ mazlog analyze /var/log/auth.log --json /srv/reports/auth-$(date +%F).json --fai
 
 Settings are read from `./mazlog.config.json` if it exists, or from the file given with `--config FILE`.
 The file holds only the settings that differ from the defaults; `mazlog config set` writes it that way.
-A key that is not a setting is reported as a warning and ignored. An invalid value stops mazlog.
+A key that is not a setting is named in a warning and ignored. An invalid value stops mazlog.
 
 ```bash
-mazlog config list                     # every setting: current value, default, description, source
+mazlog config list                     # every setting: value, default if changed, description
 mazlog config list brute_force         # filter
 mazlog config get rules.web_login_brute_force.threshold
 mazlog config set rules.web_login_brute_force.threshold=10 rules.syslog_off_hours_login.start=07:00
 mazlog config set 'rules.syslog_unknown_ip_login.allowlist=["10.0.0.0/8","192.168.0.0/16"]'
 mazlog config set rules.web_scan_404.enabled=false
-mazlog config show                     # the effective settings as JSON
+mazlog config show                     # all settings in effect, as JSON
 mazlog config init                     # create an empty config file
 ```
 
@@ -96,10 +96,7 @@ Values can be written as JSON (numbers, `true`/`false`, lists) or as plain text.
 with a message, for example a threshold of 0, an invalid CIDR, a regex that doesn't compile, or business
 hours that end before they start.
 
-There are two kinds of settings:
-
-- `rules.<rule-id>.enabled` and `rules.<rule-id>.<parameter>`: one group per rule (next section);
-- everything else (`coordinator.*`, `normalizer.*`, `signatures.*`, `anomaly.*`, `verifier.*`, `relator.*`).
+Each rule has `rules.<rule-id>.enabled` and one setting per parameter, `rules.<rule-id>.<parameter>`.
 
 The settings you will most likely tune:
 
@@ -135,30 +132,26 @@ title = "Web scanning (404 burst)"
 status = "stable"                      # stable | test | experimental
 description = "Many 404 responses for one IP: content discovery or scanning without a clear payload."
 level = "medium"                       # the highest severity the rule assigns
-tags = ["attack.reconnaissance", "attack.t1595.003"]
-references = ["Le2026 Fig. 9-b"]       # where the definition comes from
+tags = ["attack.reconnaissance", "attack.t1595.003"]              # MITRE ATT&CK tactic and technique
+references = ["Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b"]
 logsource = "web"
 falsepositives = ["Crawlers following broken links"]
 
 [detection]
-detector = "http_404_burst"            # the builtin detector that implements the rule
-threshold = 20                         # default of each parameter of that detector
+detector = "http_404_burst"            # the detector that implements the rule
+threshold = 20                         # default value of each parameter of that detector
 window_s = 60
 ```
 
-The metadata fields use the Sigma names. The logic of a rule is a detector written in Python
-(`src/mazlog/detectors/`), because most rules count over sliding windows, follow sequences or compare with a
-baseline. A detector declares its parameters with their type and range; the rule file sets their defaults
-and the configuration overrides them:
+`tags`, `references` and `falsepositives` are optional. The detectors are in `src/mazlog/detectors/`; each
+declares its parameters with their type and range. The rule file sets their defaults and the configuration
+overrides them:
 
 ```bash
-mazlog config list web_scan_404                    # the rule's settings, their defaults and sources
+mazlog config list web_scan_404                    # the rule's settings
 mazlog config set rules.web_scan_404.threshold=40  # saved to mazlog.config.json
 mazlog analyze access.log --set rules.web_scan_404.threshold=40     # this run only
 ```
-
-Rule files are validated when mazlog starts: unknown fields, a missing parameter, a wrong type, a value out
-of range or a regular expression that does not compile stop it with the file name and the reason.
 
 ### Your own rules
 
@@ -196,14 +189,14 @@ ACL parameters performative (`REQUEST`, `INFORM` or `FAILURE`), sender, receiver
 ontology (`mazlog-log-analysis`), protocol, conversation id, reply-with and in-reply-to. One analysis is one
 conversation; the Coordinator's requests to the Normalizer follow the `fipa-request` protocol.
 
-| Agent | Role | Based on |
+| Agent | Role | Corresponds to |
 |---|---|---|
 | 1. Coordinator | validates input, detects the log type, splits the file into blocks, keeps the original lines | Hmimou Task Dispatcher, Le Log Segmenter |
 | 2. Normalizer | parses lines into events (ISO 8601 time, severity, IP, user, line number) | Le Header/Body/Tail Formatters |
 | 3. Signature Detector | runs the rules: known attacks and errors, mapped to MITRE ATT&CK | Hmimou Suricata/RegEx stage, Le Forensic Security Analysis |
-| 4. Anomaly Detector | runs the statistical rules: z-scores over time windows and sources | Hmimou "unusual patterns over time" |
+| 4. Anomaly Detector | runs the statistical rules: z-scores over time windows and sources | Hmimou Fig. 4 |
 | 5. Verifier | checks evidence word for word, caps confidence, enforces domain isolation, aligns severity | Le Hallucination Guard |
-| 6. Relator | correlates findings by entity and time, decides Incident_Detected, writes the report | Hmimou Contextual Recommendation, Le Aggregator + Reporting |
+| 6. Relator | correlates findings by entity and time into incidents, decides which are detected, builds the report | Hmimou Contextual Recommendation, Le Aggregator + Reporting |
 
 Use from Python:
 
@@ -215,44 +208,34 @@ for inc in report["incidents"]:
     print(inc["id"], inc["severity"], inc["incident_detected"], inc["entities"])
 ```
 
-`analyze()`, the async version, also accepts an `observer` callback that receives every agent message as it is sent.
+`analyze()`, the async version, also accepts an `observer` callback that receives every agent message as it
+is sent. To use your own rules from Python, call `mazlog.config.use_rules("rules.d")` first.
 
-### Where the security definitions come from
+### Confidence and detection
 
-Every setting names its source in `mazlog config list`, and every rule file names its sources in
-`references`. `Le2026` and `Hmimou2025` mean the paper defines it. `mazlog` means it is a project default
-the papers do not specify.
+Every finding has an outcome tier and a confidence. The tiers and the Verifier's checks follow Le et al.
+(Fig. 9-b and Fig. 13); the limits are the `verifier.*` settings.
 
-- **Confidence tiers** (Le Fig. 9-b): CONFIRMED >95%, CONTAINED capped at 92%, SUSPICIOUS 60–84%, LOW <60%.
-- **Verifier** (Le Fig. 13):
-  - evidence must match the log character for character;
-  - a finding with a single evidence line is capped at 95%;
-  - no finding reaches 100%;
-  - each agent may diagnose only its own domain;
-  - CRITICAL requires evidence of a crash, data corruption or an outage.
-- **Incident_Detected** (Le Aggregator): severity HIGH or CRITICAL, and the audit did not FAIL.
-- **What to look for** (Hmimou Fig. 4): repeated failed logins, unknown IPs, out-of-hours access, bursts,
-  500 errors and segfaults, known signatures, and a successful sudo after failures.
-- **Project defaults:**
-  - brute force: 5 failures in 60 s;
-  - privilege escalation: 3 failures in 300 s;
-  - scan: 20 404s in 60 s;
-  - anomalies: z ≥ 3 with at least 5 samples and 10 events;
-  - correlation window: 600 s;
-  - business hours: 08:00–18:00 Mon–Fri;
-  - regexes for SQLi, XSS, path traversal, command injection and scanner user agents.
-- **Web rules added by user decision** after a real incident whose attack left no payload in URLs:
-  - sensitive file exposure (T1552.001);
-  - large responses (T1213);
-  - web login attacks (T1110 + T1078);
-  - 5xx bursts per endpoint (T1190).
+| Tier | Meaning | Confidence |
+|---|---|---|
+| CONFIRMED | the attack succeeded, e.g. HTTP 200 after an SQL injection | above 95% |
+| CONTAINED | the attack was blocked or failed | at most 92% |
+| SUSPICIOUS | scanning or unusual behaviour without a clear outcome | 60–84% |
+| LOW | inconclusive | below 60% |
 
-  Le's rule that a 200 response to an attack payload means CONFIRMED is kept as is.
+The Verifier checks every finding before it reaches the report:
 
-### Optional LLM narrative
+- the evidence must match the log character for character, otherwise the finding is rejected;
+- a finding with a single evidence line is capped at 95%, and no finding reaches 100%;
+- an agent may only report on its own domain;
+- CRITICAL requires evidence of a crash, data corruption or an outage.
 
-Set `relator.llm.enabled=true` to have a local Ollama model write the narrative from the verified findings
-only. If the model is unreachable, the deterministic narrative is kept and the error is noted in the report.
+An incident is detected when its severity is HIGH or CRITICAL and none of its findings was rejected.
+
+### LLM narrative
+
+Set `relator.llm.enabled=true` to have a local Ollama model summarize the verified findings at the end of
+the report. If the model is unreachable, the report says so and is otherwise unchanged.
 
 ## Development
 
@@ -272,6 +255,7 @@ src/mazlog/
   rules/<logsource>/<id>.toml       the rules
   detectors/                        the Python logic the rules select
   governance.py                     confidence tiers and the Verifier's audit
+  report.py                         the terminal report
 tests/
   rules/<rule-id>/<case>.log, .json one fixture directory per rule
   golden/                           expected results of the synthetic scenarios
@@ -288,5 +272,13 @@ tests/
 `tests/scenarios.py` generates synthetic logs with ground truth: SSH compromise, web attack, application
 errors, and a benign log. It scores mazlog against them with the metrics of Hmimou Table 4.
 
-`web-demo/` is a separate browser demo that shows the agents exchanging messages live. It is not part of
-the product; see `web-demo/README.md`.
+`web-demo/` is a browser demo that shows the agents exchanging messages live; see `web-demo/README.md`.
+
+## References
+
+- Y. Hmimou, M. Tabaa, A. Khiat, Z. Hidila. A Multi-Agent System for Cybersecurity Threat Detection and
+  Correlation Using Large Language Models. IEEE Access 13, 2025. doi:10.1109/ACCESS.2025.3602681
+- N.-S. Le, H.-H. Mac Nguyen, N. H. Tran. An Agentic Multi-Agent Framework for System Log Anomaly Detection.
+  iCMR 2026. arXiv:2611.10612
+
+Both papers are in `papers/`.

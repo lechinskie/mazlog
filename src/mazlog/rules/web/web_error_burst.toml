@@ -4,7 +4,6 @@ status = "stable"
 description = "Many 5xx for one IP on one endpoint: injection probing, typical when the payload travels in a POST body that the access log does not record."
 level = "medium"
 tags = ["attack.initial_access", "attack.t1190"]
-references = ["mazlog (user decision)"]
 logsource = "web"
 falsepositives = ["A client retrying against an endpoint that is down"]
 

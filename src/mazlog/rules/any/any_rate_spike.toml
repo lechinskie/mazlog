@@ -3,8 +3,7 @@ title = "Event rate spike"
 status = "stable"
 description = "A time window with far more events than the other windows of the log (z-score)."
 level = "medium"
-tags = []
-references = ["Hmimou2025 Fig. 4"]
+references = ["Hmimou et al., IEEE Access 13 (2025), doi:10.1109/ACCESS.2025.3602681, Fig. 4"]
 logsource = "any"
 falsepositives = ["Batch jobs, backups, deployments and traffic peaks"]
 

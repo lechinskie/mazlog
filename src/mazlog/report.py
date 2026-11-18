@@ -49,7 +49,7 @@ def to_text(rep: dict, show_all: bool = False) -> str:
     rejected = [a["finding_id"] for a in rep["audit"] if a["status"] == "FAIL"]
     if rejected:
         out += ["", f"Verifier rejected {len(rejected)} finding(s): {', '.join(rejected)}"]
-    if rep.get("narrative_source", "").startswith("llm:"):
+    if rep.get("narrative"):
         out += ["", rep["narrative"]]
     elif rep.get("llm_error"):
         out += ["", f"LLM narrative unavailable: {rep['llm_error']}"]

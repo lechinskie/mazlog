@@ -4,7 +4,6 @@ status = "stable"
 description = "A script (.php, .jsp, .asp, ...) served with 2xx from a directory that should only hold uploaded or static files: code planted through an upload and then executed. Base64 parameters are decoded in the description. Responses with the size of the catch-all page are ignored (signatures.ignore_fallback_page)."
 level = "high"
 tags = ["attack.persistence", "attack.t1505.003", "attack.execution", "attack.t1059"]
-references = ["mazlog (user decision)"]
 logsource = "web"
 falsepositives = ["Applications that legitimately serve scripts from a media or static directory"]
 

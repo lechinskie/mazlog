@@ -1,6 +1,6 @@
 """Regex parsers that turn raw lines into normalized events.
 
-Event schema (Le2026 Header Formatter + Hmimou2025 normalization):
+Event schema:
     line        1-based line number in the original file
     raw         the original line, verbatim
     log_type    syslog | web | app | unknown

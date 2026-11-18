@@ -1,8 +1,8 @@
-"""6. Relator: Hmimou2025 Contextual Recommendation System + Le2026 Aggregator & Reporting.
+"""6. Relator: correlates the verified findings into incidents and builds the report.
 
-Correlates verified findings by shared entity (IP or user) and time proximity into incidents,
-decides Incident_Detected (severity HIGH/CRITICAL and audit not FAIL - Le2026), and writes
-the report. An optional local LLM only rewrites the narrative from already-verified facts.
+Findings that share an IP or a user and are close in time form one incident. An incident is detected when
+its severity is HIGH or CRITICAL and the audit rejected none of its findings (Le et al. 2026, Aggregator).
+An optional local LLM summarizes the verified findings.
 """
 
 from __future__ import annotations
@@ -66,7 +66,6 @@ def build_incidents(findings: list[dict], cfg: dict) -> list[dict]:
             "confidence": max(f["confidence"] for f in grp),
             "incident_detected": sev in ("HIGH", "CRITICAL") and audit_ok,
             "correlated": len(rules) > 1,
-            "indicators": len(grp),
             "rules": rules,
             "agents": agents,
             "categories": sorted({f["category"] for f in grp}),
@@ -87,25 +86,6 @@ def build_incidents(findings: list[dict], cfg: dict) -> list[dict]:
     for n, inc in enumerate(incidents, 1):
         inc["id"] = f"INC-{n:03d}"
     return incidents
-
-
-def narrative(incidents: list[dict]) -> str:
-    detected = [i for i in incidents if i["incident_detected"]]
-    if not incidents:
-        return "No suspicious activity survived verification."
-    parts = [f"{len(incidents)} incident(s) after correlation, {len(detected)} flagged as Incident_Detected "
-             f"(severity HIGH/CRITICAL with a clean audit)."]
-    for inc in incidents[:5]:
-        who = ", ".join(inc["entities"]["ips"] + inc["entities"]["users"]) or "no shared entity"
-        # one entry per category, in order of first appearance, with count and strongest tier
-        cats: dict[str, list[dict]] = {}
-        for f in inc["findings"]:
-            cats.setdefault(f["category"], []).append(f)
-        chain = " -> ".join(
-            f"{c}{f' x{len(fs)}' if len(fs) > 1 else ''} ({max(fs, key=lambda f: f['confidence'])['tier']}, "
-            f"{max(f['confidence'] for f in fs)}%)" for c, fs in cats.items())
-        parts.append(f"{inc['id']} [{inc['severity']}] {who}: {chain}.")
-    return " ".join(parts)
 
 
 def llm_narrative(incidents: list[dict], cfg: dict) -> str:
@@ -134,25 +114,21 @@ class Relator(Agent):
         findings, audit = c["findings"], c["audit"]
         await self.set_state("working", f"correlating {len(findings)} findings")
         incidents = await asyncio.to_thread(build_incidents, findings, self.cfg)
-        text = narrative(incidents)
-        source = "deterministic"
-        llm_error = None
+        text = llm_error = None
         if self.cfg["relator"]["llm"]["enabled"] and incidents:
             await self.set_state("working", "asking local LLM for the narrative")
             try:
                 text = await asyncio.to_thread(llm_narrative, incidents, self.cfg)
-                source = "llm:" + self.cfg["relator"]["llm"]["model"]
-            except Exception as e:  # LLM is optional; keep the deterministic text
+            except Exception as e:  # the report does not depend on the LLM
                 llm_error = f"{type(e).__name__}: {e}"
         counts = {s: sum(1 for a in audit if a["status"] == s) for s in ("PASS", "CORRECTED", "FAIL")}
         report = {
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "narrative": text, "narrative_source": source, "llm_error": llm_error,
+            "narrative": text, "llm_error": llm_error,
             "summary": {
                 "findings_total": len(audit), "verified": counts["PASS"], "corrected": counts["CORRECTED"],
                 "rejected": counts["FAIL"], "incidents": len(incidents),
                 "incidents_detected": sum(1 for i in incidents if i["incident_detected"]),
-                "anomaly_detected": any(i["incident_detected"] for i in incidents),
             },
             "incidents": incidents,
             "audit": audit,

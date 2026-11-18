@@ -3,8 +3,10 @@ title = "Server error (HTTP 5xx)"
 status = "stable"
 description = "HTTP 5xx responses, one finding per path."
 level = "medium"
-tags = []
-references = ["Hmimou2025 Fig. 4", "Le2026"]
+references = [
+    "Hmimou et al., IEEE Access 13 (2025), doi:10.1109/ACCESS.2025.3602681, Fig. 4",
+    "Le et al., iCMR 2026, arXiv:2611.10612",
+]
 logsource = "web"
 falsepositives = ["Application bugs and outages without any attacker involved"]
 
