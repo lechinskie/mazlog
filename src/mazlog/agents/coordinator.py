@@ -62,10 +62,10 @@ class Coordinator(Agent):
         self.stages_done: dict[str, Any] = {}
         self.meta: dict[str, Any] = {}
 
-    async def start(self, source: LogSource, filename: str) -> None:
+    async def start(self, source: LogSource, filename: str, log_type: str | None = None) -> None:
         await self.set_state("working", "validating input")
         lines = len(source)
-        log_type = detect_file_type(source.head(200))
+        log_type = log_type or detect_file_type(source.head(200))
         size = block_size(lines, self.cfg)
         chunks = -(-lines // size)
         self.meta = {"filename": filename, "lines": lines, "log_type": log_type, "chunks": chunks, "chunk_size": size}

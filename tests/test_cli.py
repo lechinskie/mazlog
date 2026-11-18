@@ -115,6 +115,14 @@ def test_time_window_keeps_line_numbers_and_stack_traces():
     assert [e["line"] for e in finding["evidence"]] == [3, 4, 5]
 
 
+def test_window_keeps_the_log_type_of_the_whole_log():
+    line = '192.0.2.1 - - [17/Nov/2026:{h:02d}:00:00 +0000] "GET / HTTP/1.1" 200 10 "-" "x"\n'
+    text = line.format(h=1) * 300 + line.format(h=9) * 10
+    report = analyze_sync(text, "access.log", time_from=parse_time("2026-11-17T08:00+00:00"))
+    assert report["run"]["log_type"] == "web"
+    assert report["summary"]["events"] == 10
+
+
 # ------------------------------------------------------------------ output formats
 def test_ecs_lines(samples, tmp_path, capsys):
     out = tmp_path / "findings.ndjson"

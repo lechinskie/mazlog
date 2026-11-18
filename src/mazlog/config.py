@@ -48,7 +48,7 @@ SETTINGS: list[Field] = [
           "For large files the block size grows so that a run has at most this many blocks. A block never "
           "exceeds 50000 lines unless the block size is set higher, so very large files have more blocks.",
           1, 100000),
-    Field("coordinator.max_file_mb", 500.0, "float", "Max file size (MB)",
+    Field("coordinator.max_file_mb", 10240.0, "float", "Max file size (MB)",
           "Larger files are refused. Files are read in blocks, so the limit may exceed the memory of the "
           "machine.", 0.01, 1048576),
     Field("coordinator.allowed_extensions", [".log", ".txt", ".json", ".csv"], "list[str]", "Accepted extensions",

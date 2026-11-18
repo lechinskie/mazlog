@@ -14,6 +14,7 @@ from .agents import (AGENT_ORDER, AnomalyDetector, Coordinator, Normalizer, Rela
                      Verifier, validate_input)
 from .bus import Bus, Observer
 from .report import to_json
+from .parsers import detect_file_type
 from .source import LogSource
 from .timewindow import restrict
 
@@ -57,10 +58,18 @@ async def analyze(data: bytes | str | os.PathLike, filename: str | None = None, 
         filename = "input.log" if isinstance(data, (bytes, str)) else os.path.basename(data)
     source = await asyncio.to_thread(validate_input, data, filename, cfg)
     windowed = bool(time_from or time_to)
+    log_type = None
     if windowed:
-        source = await asyncio.to_thread(restrict, source, cfg, time_from, time_to)
+        # the type is detected on the whole log: the window may start far into it
+        log_type = detect_file_type(source.head(200))
+        original = source
+        try:
+            source = await asyncio.to_thread(restrict, original, cfg, time_from, time_to)
+        finally:
+            original.close()
     try:
-        return await _run(source, filename, cfg, observer, delay_ms, timeout, extra_findings, time_from, time_to)
+        return await _run(source, filename, cfg, observer, delay_ms, timeout, extra_findings, time_from, time_to,
+                          log_type)
     finally:
         source.close()
         if windowed:
@@ -68,7 +77,8 @@ async def analyze(data: bytes | str | os.PathLike, filename: str | None = None, 
 
 
 async def _run(source: LogSource, filename: str, cfg: dict, observer: Observer | None, delay_ms: int,
-               timeout: float, extra_findings, time_from: datetime | None, time_to: datetime | None) -> dict[str, Any]:
+               timeout: float, extra_findings, time_from: datetime | None, time_to: datetime | None,
+               log_type: str | None) -> dict[str, Any]:
     run_id = uuid.uuid4().hex[:8]
     bus = Bus(run_id, observer, delay_ms)
     coordinator = Coordinator(bus, cfg)
@@ -81,7 +91,7 @@ async def _run(source: LogSource, filename: str, cfg: dict, observer: Observer |
 
     async def dispatch() -> None:
         try:
-            await coordinator.start(source, filename)
+            await coordinator.start(source, filename, log_type)
         except Exception as e:  # e.g. the file became unreadable
             if not coordinator.result.done():
                 coordinator.result.set_exception(e)

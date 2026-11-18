@@ -186,7 +186,7 @@ The settings you will most likely tune:
 | `rules.web_sensitive_file.patterns` | `.env`, `.git/`, `*.sql`, ... | paths that must never be served |
 | `rules.any_rate_spike.z_threshold` / `rules.any_source_outlier.z_threshold` | 3.0 | how unusual a window or a source must be |
 | `relator.correlation_window_s` | 600 | findings closer than this, sharing an IP or user, form one incident |
-| `coordinator.max_file_mb` | 500 | largest accepted file; it may be larger than the memory of the machine |
+| `coordinator.max_file_mb` | 10240 | largest accepted file; it may be larger than the memory of the machine |
 | `normalizer.workers` | 0 | processes that parse a log of more than 100,000 lines: 0 = one per CPU, at most 8; 1 = none |
 
 ## Rules
