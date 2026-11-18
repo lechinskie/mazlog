@@ -10,16 +10,16 @@
  "incidents": [
   {
    "rules": [
-    "off_hours_login",
-    "privilege_escalation",
-    "rate_spike",
-    "ssh_brute_force"
+    "any_rate_spike",
+    "auth_off_hours_login",
+    "auth_ssh_brute_force",
+    "auth_sudo_after_failures"
    ],
    "severity": "HIGH",
    "detected": true,
    "findings": [
     {
-     "rule": "rate_spike",
+     "rule": "any_rate_spike",
      "category": "Anomalous Volume",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",
@@ -49,7 +49,7 @@
      ]
     },
     {
-     "rule": "ssh_brute_force",
+     "rule": "auth_ssh_brute_force",
      "category": "Brute Force",
      "tier": "CONFIRMED",
      "severity": "HIGH",
@@ -79,7 +79,7 @@
      ]
     },
     {
-     "rule": "privilege_escalation",
+     "rule": "auth_sudo_after_failures",
      "category": "Privilege Escalation",
      "tier": "CONFIRMED",
      "severity": "HIGH",
@@ -106,7 +106,7 @@
      ]
     },
     {
-     "rule": "off_hours_login",
+     "rule": "auth_off_hours_login",
      "category": "Out-of-hours Access",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",

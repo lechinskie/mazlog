@@ -81,12 +81,16 @@ def test_guard_blocked_attack_cannot_be_high():
 
 # ------------------------------------------------------------------ config and input validation
 def test_config_validation():
-    assert C.validate({})["signatures"]["brute_force"]["threshold"] == 5
-    assert C.validate({"signatures": {"brute_force": {"threshold": "7"}}})["signatures"]["brute_force"]["threshold"] == 7
-    for bad in ({"signatures": {"brute_force": {"threshold": 0}}},
-                {"signatures": {"off_hours": {"start": "25:00"}}},
-                {"signatures": {"off_hours": {"start": "19:00", "end": "08:00"}}},
-                {"signatures": {"unknown_ip": {"allowlist": ["not-an-ip"]}}},
+    assert C.validate({})["rules"]["auth_ssh_brute_force"]["threshold"] == 5
+    cfg = C.validate({"rules": {"auth_ssh_brute_force": {"threshold": "7"}}})
+    assert cfg["rules"]["auth_ssh_brute_force"]["threshold"] == 7
+    for bad in ({"rules": {"auth_ssh_brute_force": {"threshold": 0}}},
+                {"rules": {"auth_off_hours_login": {"start": "25:00"}}},
+                {"rules": {"auth_off_hours_login": {"start": "19:00", "end": "08:00"}}},
+                {"rules": {"auth_off_hours_login": {"weekdays": [7]}}},
+                {"rules": {"auth_unknown_ip_login": {"allowlist": ["not-an-ip"]}}},
+                {"rules": {"web_sensitive_file": {"patterns": ["("]}}},
+                {"rules": {"web_shell": {"script_pattern": "["}}},
                 {"verifier": {"low_max": 70}}):
         with pytest.raises(C.ConfigError):
             C.validate(bad)
@@ -141,7 +145,7 @@ def test_ssh_incident_is_correlated(samples):
                        {"normalizer": {"default_year": 2026}})
     inc = rep["incidents"][0]
     assert inc["incident_detected"] and inc["correlated"]
-    assert {"ssh_brute_force", "privilege_escalation", "off_hours_login"} <= set(inc["rules"])
+    assert {"auth_ssh_brute_force", "auth_sudo_after_failures", "auth_off_hours_login"} <= set(inc["rules"])
     assert {"T1110.001", "T1078", "T1548.003"} <= {m["id"] for m in inc["mitre"]}
     # the daytime CI login with the same account is not pulled in (outside the correlation window)
     assert "10.0.0.50" not in inc["entities"]["ips"]
@@ -186,13 +190,13 @@ def test_config_changes_behaviour(samples):
     text = (samples / "ssh_compromise.log").read_text()
     base = {"normalizer": {"default_year": 2026}}
     strict = copy.deepcopy(base)
-    strict["signatures"] = {"brute_force": {"threshold": 50}, "priv_esc": {"enabled": False}}
+    strict["rules"] = {"auth_ssh_brute_force": {"threshold": 50}, "auth_sudo_after_failures": {"enabled": False}}
     rules = {f["rule"] for i in analyze_sync(text, "a.log", strict)["incidents"] for f in i["findings"]}
-    assert "ssh_brute_force" not in rules and "privilege_escalation" not in rules
+    assert "auth_ssh_brute_force" not in rules and "auth_sudo_after_failures" not in rules
     loose = copy.deepcopy(base)
-    loose["signatures"] = {"brute_force": {"threshold": 3, "window_s": 3600}}
+    loose["rules"] = {"auth_ssh_brute_force": {"threshold": 3, "window_s": 3600}}
     rules = [f for i in analyze_sync(text, "a.log", loose)["incidents"] for f in i["findings"]
-             if f["rule"] == "ssh_brute_force"]
+             if f["rule"] == "auth_ssh_brute_force"]
     assert any("198.51.100.7" in f["entities"]["ips"] for f in rules)
 
 
@@ -213,14 +217,17 @@ def test_cli_analyze(samples, tmp_path, capsys):
 
 def test_cli_config(tmp_path, capsys):
     cfg = tmp_path / "c.json"
-    assert cli(["--config", str(cfg), "config", "set", "signatures.web_login.threshold=10",
-                'signatures.web_login.paths=["/login"]']) == 0
-    saved = json.loads(cfg.read_text())
-    assert saved["signatures"]["web_login"]["threshold"] == 10
-    assert saved["signatures"]["web_login"]["paths"] == ["/login"]
-    assert cli(["--config", str(cfg), "config", "set", "signatures.web_login.threshold=0"]) == 2
+    assert cli(["--config", str(cfg), "config", "set", "rules.web_login_brute_force.threshold=10",
+                'rules.web_login_brute_force.paths=["/login"]', "rules.web_scan_404.enabled=false"]) == 0
+    saved = json.loads(cfg.read_text())["rules"]
+    assert saved["web_login_brute_force"]["threshold"] == 10
+    assert saved["web_login_brute_force"]["paths"] == ["/login"]
+    assert saved["web_scan_404"]["enabled"] is False
+    assert cli(["--config", str(cfg), "config", "set", "rules.web_login_brute_force.threshold=0"]) == 2
+    assert cli(["--config", str(cfg), "config", "set", "rules.web_login_brute_force.paths=[\"(\"]"]) == 2
     assert cli(["--config", str(cfg), "config", "init"]) == 2  # refuses to overwrite
     capsys.readouterr()
-    assert cli(["--config", str(cfg), "config", "list", "web_login.threshold"]) == 0
+    assert cli(["--config", str(cfg), "config", "list", "web_login_brute_force.threshold"]) == 0
     out = capsys.readouterr().out
-    assert "signatures.web_login.threshold = 10" in out and "(default 5)" in out
+    assert "rules.web_login_brute_force.threshold = 10" in out and "(default 5)" in out
+    assert "[source: mazlog]" in out

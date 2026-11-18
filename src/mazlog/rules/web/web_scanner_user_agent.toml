@@ -1,0 +1,16 @@
+id = "web_scanner_user_agent"
+title = "Scanner user agent"
+status = "stable"
+description = "Known scanner tools named in the User-Agent."
+level = "medium"
+tags = ["attack.reconnaissance", "attack.t1595.002"]
+references = ["mazlog (w3af example: Le2026 test case 3)"]
+logsource = "web"
+falsepositives = ["Authorized vulnerability scans and penetration tests"]
+
+[detection]
+detector = "user_agent_substring"
+patterns = [
+    "sqlmap", "nikto", "nmap", "masscan", "w3af", "acunetix", "nessus", "openvas", "dirbuster", "gobuster",
+    "ffuf", "wfuzz", "wpscan", "nuclei", "zgrab", "hydra", "burp",
+]

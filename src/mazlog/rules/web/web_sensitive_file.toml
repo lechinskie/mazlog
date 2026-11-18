@@ -1,0 +1,27 @@
+id = "web_sensitive_file"
+title = "Sensitive file exposure"
+status = "stable"
+description = "A 2xx response on a secrets, backup, log or admin-dashboard path means its content was served. Responses with the size of the catch-all page are ignored (signatures.ignore_fallback_page)."
+level = "high"
+tags = ["attack.credential_access", "attack.t1552.001"]
+references = ["mazlog (user decision)"]
+logsource = "web"
+falsepositives = ["Paths that match a pattern but are meant to be public", "Authenticated administrators using a dashboard"]
+
+[detection]
+detector = "served_path_match"
+patterns = [
+    '/\.env(?:\.\w+)?$',
+    '/\.git/',
+    '/\.svn/',
+    '/\.htpasswd$',
+    '/\.aws/',
+    '/\.ssh/',
+    '/storage/logs/',
+    '/(?:laravel|debug|error|access)\.log$',
+    '\.(?:sql|bak|old|orig|swp|backup|dump)$',
+    '/phpinfo\.php$',
+    '/(?:horizon|telescope)(?:/|$)',
+    '/server-status$',
+    '/actuator/(?:env|heapdump)$',
+]

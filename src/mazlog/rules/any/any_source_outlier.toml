@@ -1,0 +1,12 @@
+id = "any_source_outlier"
+title = "Source outlier"
+status = "stable"
+description = "A source IP with far more events than the other sources (robust z-score on the log scale). Tuned by the anomaly.* settings."
+level = "medium"
+tags = []
+references = ["Hmimou2025 Fig. 4"]
+logsource = "any"
+falsepositives = ["Reverse proxies, load balancers, monitoring and NAT gateways"]
+
+[detection]
+detector = "source_zscore"

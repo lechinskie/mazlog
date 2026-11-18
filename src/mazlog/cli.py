@@ -137,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("file", help="log file, or - for standard input")
     a.add_argument("--name", help="file name to report (and to guess the log type from), e.g. with stdin")
     a.add_argument("--set", action="append", metavar="PATH=VALUE",
-                   help="override one setting for this run (repeatable), e.g. --set signatures.web_login.threshold=10")
+                   help="override one setting for this run (repeatable), e.g. --set rules.web_scan_404.threshold=40")
     a.add_argument("--json", metavar="OUT", help="write the full JSON report (findings, audit, trace)")
     a.add_argument("--md", metavar="OUT", help="write the Markdown report")
     a.add_argument("--all", action="store_true", help="list every incident, not only detected ones")

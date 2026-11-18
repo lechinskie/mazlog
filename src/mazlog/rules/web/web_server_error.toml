@@ -1,0 +1,12 @@
+id = "web_server_error"
+title = "Server error (HTTP 5xx)"
+status = "stable"
+description = "HTTP 5xx responses, one finding per path."
+level = "medium"
+tags = []
+references = ["Hmimou2025 Fig. 4", "Le2026"]
+logsource = "web"
+falsepositives = ["Application bugs and outages without any attacker involved"]
+
+[detection]
+detector = "http_5xx_by_path"

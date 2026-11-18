@@ -1,37 +1,47 @@
-"""Configuration schema, defaults and validation.
+"""Settings: schema, defaults, validation, load and save.
 
-Every tunable number lives here, together with where it comes from:
-  - "Le2026"   -> Le, Mac Nguyen & Tran, iCMR 2026 (arXiv:2611.10612)
+A setting is addressed by a dotted path. There are two kinds:
+  - non-rule settings (coordinator.*, normalizer.*, signatures.*, anomaly.*, verifier.*, relator.*),
+    declared here;
+  - rule settings, rules.<rule-id>.enabled and rules.<rule-id>.<parameter>, generated from the rule files
+    (mazlog/rules/) and the parameters their detectors declare. The rule file gives the default.
+
+Every setting names where its value comes from:
+  - "Le2026"     -> Le, Mac Nguyen & Tran, iCMR 2026 (arXiv:2611.10612)
   - "Hmimou2025" -> Hmimou et al., IEEE Access 13, 2025 (doi:10.1109/ACCESS.2025.3602681)
-  - "mazlog"   -> project default (the papers do not define a value)
+  - "mazlog"     -> project default (the papers do not define a value)
 """
 
 from __future__ import annotations
 
 import copy
+import ipaddress
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .detectors import DETECTORS
+from .rules import Rule, RuleError, builtin_rules
+
 DEFAULT_CONFIG_FILE = "mazlog.config.json"
+TYPES = ("int", "float", "bool", "str", "time", "regex", "list[str]", "list[int]", "list[regex]", "list[cidr]")
 
 
 @dataclass(frozen=True)
 class Field:
     path: str
     default: Any
-    type: str  # int | float | bool | str | time | list[str] | list[int]
+    type: str  # one of TYPES
     label: str
     description: str
     source: str = "mazlog"
-    min: float | None = None
+    min: float | None = None  # for lists: bounds of each item
     max: float | None = None
 
 
-SCHEMA: list[Field] = [
-    # ---------------------------------------------------------------- coordinator
+SETTINGS: list[Field] = [
     Field("coordinator.chunk_size", 200, "int", "Block size (lines)",
           "Lines per block sent from the Coordinator to the Normalizer.", "mazlog", 10, 1_000_000),
     Field("coordinator.max_chunks", 100, "int", "Max blocks per run",
@@ -46,131 +56,19 @@ SCHEMA: list[Field] = [
           "extension (ssl_access_log, secure) or with only a rotation number (access_log.1) are always "
           "accepted and judged by content.",
           "Hmimou2025 Fig. 4"),
-    # ---------------------------------------------------------------- normalizer
     Field("normalizer.drop_debug", True, "bool", "Drop DEBUG lines",
           "Eliminate standard debugging lines before analysis.", "Hmimou2025 Fig. 4"),
     Field("normalizer.default_year", 0, "int", "Year for syslog lines",
           "Classic syslog timestamps have no year. 0 = current year.", "mazlog", 0, 9999),
-    # ---------------------------------------------------------------- signatures
     Field("signatures.max_evidence_lines", 10, "int", "Max evidence lines per finding",
           "Evidence lines attached to each finding (the full count is still reported).", "mazlog", 1, 1000),
-    Field("signatures.brute_force.enabled", True, "bool", "SSH brute force",
-          "Repeated failed SSH logins from one IP. If a login from the same IP then succeeds, "
-          "the finding becomes CONFIRMED (T1110 + T1078).", "Hmimou2025 / Le2026 Fig. 9-b"),
-    Field("signatures.brute_force.threshold", 5, "int", "Brute force: failures",
-          "Failed logins from the same IP inside the window.", "mazlog", 2, 100000),
-    Field("signatures.brute_force.window_s", 60, "int", "Brute force: window (s)",
-          "Sliding window for counting failures; also the max delay before a success counts "
-          "as the attack succeeding.", "mazlog", 1, 86400),
-    Field("signatures.priv_esc.enabled", True, "bool", "Privilege escalation",
-          "Successful sudo after several failed authentications of the same user.",
-          "Hmimou2025 Sec. III-C"),
-    Field("signatures.priv_esc.min_failures", 3, "int", "Priv-esc: failures before sudo",
-          "How many failed authentications (SSH or sudo) count as 'several'.", "mazlog", 1, 1000),
-    Field("signatures.priv_esc.window_s", 300, "int", "Priv-esc: window (s)",
-          "Failures must happen within this time before the successful sudo.", "mazlog", 1, 86400),
-    Field("signatures.web_scan.enabled", True, "bool", "Web scanning (404 bursts)",
-          "Many 404 responses for one IP: scanning without a clear payload (SUSPICIOUS).",
-          "Le2026 Fig. 9-b"),
-    Field("signatures.web_scan.threshold", 20, "int", "Scan: 404 count",
-          "404 responses for one IP inside the window.", "mazlog", 2, 1000000),
-    Field("signatures.web_scan.window_s", 60, "int", "Scan: window (s)", "Sliding window.", "mazlog", 1, 86400),
-    Field("signatures.web_attacks.enabled", True, "bool", "Web attack payloads",
-          "Payload signatures in requests. Outcome by HTTP status: 2xx = CONFIRMED, "
-          "blocked (403/406/429/444) = CONTAINED, other = SUSPICIOUS.", "Le2026 Fig. 9-b"),
-    Field("signatures.web_attacks.sqli", True, "bool", "SQL injection", "", "Le2026 Fig. 9-b / Hmimou2025 Fig. 4"),
-    Field("signatures.web_attacks.xss", True, "bool", "XSS", "", "Le2026 Fig. 9-b"),
-    Field("signatures.web_attacks.traversal", True, "bool", "Path traversal", "", "mazlog"),
-    Field("signatures.web_attacks.cmdi", True, "bool", "Command injection", "", "mazlog"),
-    Field("signatures.web_attacks.blocked_statuses", [403, 406, 429, 444], "list[int]",
-          "Statuses meaning 'blocked'", "HTTP statuses read as BLOCKED/DROPPED (CONTAINED).", "mazlog"),
-    Field("signatures.scanner_ua.enabled", True, "bool", "Scanner user agents",
-          "Known scanner tools in the User-Agent (SUSPICIOUS).", "mazlog (w3af example: Le2026 test case 3)"),
-    Field("signatures.scanner_ua.patterns",
-          ["sqlmap", "nikto", "nmap", "masscan", "w3af", "acunetix", "nessus", "openvas",
-           "dirbuster", "gobuster", "ffuf", "wfuzz", "wpscan", "nuclei", "zgrab", "hydra", "burp"],
-          "list[str]", "Scanner names", "Case-insensitive substrings searched in the User-Agent.", "mazlog"),
-    Field("signatures.sensitive_files.enabled", True, "bool", "Sensitive file exposure",
-          "A 2xx response on a secrets/backup/log/admin-dashboard path means its content was served "
-          "(CONFIRMED, T1552.001).", "mazlog (user decision)"),
-    Field("signatures.sensitive_files.patterns",
-          [r"/\.env(?:\.\w+)?$", r"/\.git/", r"/\.svn/", r"/\.htpasswd$", r"/\.aws/", r"/\.ssh/",
-           r"/storage/logs/", r"/(?:laravel|debug|error|access)\.log$",
-           r"\.(?:sql|bak|old|orig|swp|backup|dump)$", r"/phpinfo\.php$",
-           r"/(?:horizon|telescope)(?:/|$)", r"/server-status$", r"/actuator/(?:env|heapdump)$"],
-          "list[str]", "Sensitive path patterns",
-          "Regular expressions matched (case-insensitive) on the URL path without query string.", "mazlog"),
-    Field("signatures.sensitive_files.ignore_fallback_page", True, "bool", "Ignore catch-all page",
+    Field("signatures.ignore_fallback_page", True, "bool", "Ignore catch-all page",
           "Single-page apps answer unknown paths with their app shell (HTTP 200, always the same size). "
-          "A response whose size is served 2xx for many different paths is that page, not the file.", "mazlog"),
-    Field("signatures.sensitive_files.fallback_min_paths", 50, "int", "Catch-all page: min paths",
+          "A response whose size is served 2xx for many different paths is that page, not the file. "
+          "Used by the web_sensitive_file and web_shell rules.", "mazlog"),
+    Field("signatures.fallback_min_paths", 50, "int", "Catch-all page: min paths",
           "A response size seen on at least this many distinct 2xx paths is treated as the catch-all page.",
           "mazlog", 2, 1000000),
-    Field("signatures.webshell.enabled", True, "bool", "Web shell",
-          "A script (.php, .jsp, .asp, ...) served with 2xx from a directory that should only hold uploaded or "
-          "static files: code planted through an upload and then executed (CONFIRMED, T1505.003). Base64 "
-          "parameters are decoded in the description. The catch-all page setting of sensitive files applies.",
-          "mazlog (user decision)"),
-    Field("signatures.webshell.script_pattern",
-          r"\.(?:php\d?|phtml|phar|jsp|jspx|asp|aspx|ashx|cgi|pl)$", "str", "Script extensions",
-          "Regular expression matched on the URL path.", "mazlog"),
-    Field("signatures.webshell.upload_dirs",
-          [r"/uploads?/", r"/upload_files?/", r"/files/", r"/media/", r"/images?/", r"/img/", r"/tmp/",
-           r"/static/", r"/assets/", r"/avatars?/", r"/attachments?/"],
-          "list[str]", "Upload/static directories",
-          "Regular expressions matched on the URL path. A script under one of them is treated as planted.", "mazlog"),
-    Field("signatures.service_account.enabled", True, "bool", "Service account escalation",
-          "A service account (web server, database, ...) switching to another user with su or running sudo: "
-          "what follows a web shell (CONFIRMED, T1078 + T1548.003). Sudo by the target user inside the window "
-          "is attached as evidence.", "mazlog (user decision)"),
-    Field("signatures.service_account.accounts",
-          ["www-data", "apache", "nginx", "httpd", "nobody", "tomcat", "daemon", "mysql", "postgres", "redis",
-           "jenkins", "git"], "list[str]", "Service accounts",
-          "Accounts that should never open an interactive session.", "mazlog"),
-    Field("signatures.service_account.uid_max", 999, "int", "System UID limit",
-          "su sessions opened by a UID from 1 up to this value also count (Linux system accounts). 0 = off.",
-          "mazlog", 0, 65535),
-    Field("signatures.service_account.window_s", 3600, "int", "Follow-up window (s)",
-          "Sudo by the target user within this time after the su is part of the same finding.", "mazlog", 1, 604800),
-    Field("signatures.large_response.enabled", True, "bool", "Large response (data leak)",
-          "A response much larger than usual for its path (SUSPICIOUS, T1213). The baseline is the path's "
-          "median size, or the site-wide median when the path has fewer than anomaly.min_samples requests.",
-          "mazlog (user decision)"),
-    Field("signatures.large_response.factor", 10.0, "float", "Large response: x baseline",
-          "Flag responses at least this many times the baseline size.", "mazlog", 1, 1e9),
-    Field("signatures.large_response.min_mb", 5.0, "float", "Large response: min size (MB)",
-          "Never flag responses smaller than this.", "mazlog", 0, 1e6),
-    Field("signatures.web_login.enabled", True, "bool", "Web login attacks",
-          "Failed logins over HTTP from one IP inside the window. A later 2xx on "
-          "the same login path from that IP makes it CONFIRMED (T1110 + T1078).", "mazlog (user decision; "
-          "Credential Stuffing category: Le2026 Fig. 9-b)"),
-    Field("signatures.web_login.threshold", 5, "int", "Web login: failures",
-          "Refused logins from one IP inside the window (default = SSH brute-force threshold).", "mazlog", 2, 100000),
-    Field("signatures.web_login.window_s", 60, "int", "Web login: window (s)", "", "mazlog", 1, 86400),
-    Field("signatures.web_login.paths", [r"login", r"/auth/", r"signin", r"/session", r"/token"], "list[str]",
-          "Login path patterns", "Regular expressions matched on the URL path.", "mazlog"),
-    Field("signatures.web_login.failure_statuses", [400, 401, 403, 422, 429], "list[int]",
-          "Login failure statuses", "HTTP statuses that mean the login was refused.", "mazlog"),
-    Field("signatures.error_burst.enabled", True, "bool", "Error burst on one endpoint",
-          "Many 5xx for one IP on one endpoint: injection probing, typical when the payload travels in a "
-          "POST body that the access log does not record (SUSPICIOUS, T1190).", "mazlog (user decision)"),
-    Field("signatures.error_burst.threshold", 10, "int", "Error burst: 5xx count", "", "mazlog", 2, 1000000),
-    Field("signatures.error_burst.window_s", 600, "int", "Error burst: window (s)", "", "mazlog", 1, 86400),
-    Field("signatures.off_hours.enabled", True, "bool", "Out-of-hours access",
-          "Successful logins outside the business window.", "Hmimou2025 Fig. 4"),
-    Field("signatures.off_hours.start", "08:00", "time", "Business hours start", "", "mazlog"),
-    Field("signatures.off_hours.end", "18:00", "time", "Business hours end", "", "mazlog"),
-    Field("signatures.off_hours.weekdays", [0, 1, 2, 3, 4], "list[int]", "Business days",
-          "0 = Monday ... 6 = Sunday.", "mazlog"),
-    Field("signatures.unknown_ip.enabled", True, "bool", "Logins from unknown IPs",
-          "Successful logins from IPs outside the allowlist. Inactive while the allowlist is empty.",
-          "Hmimou2025 Fig. 4"),
-    Field("signatures.unknown_ip.allowlist", [], "list[str]", "Known IPs / CIDRs",
-          "e.g. 10.0.0.0/8, 192.168.1.10", "mazlog"),
-    Field("signatures.app_errors.enabled", True, "bool", "System / application errors",
-          "HTTP 5xx, segmentation faults, exceptions and stack traces (Application domain).",
-          "Hmimou2025 Fig. 4 / Le2026"),
-    # ---------------------------------------------------------------- anomaly
     Field("anomaly.enabled", True, "bool", "Anomaly detector", "Statistical detector.", "Hmimou2025 Fig. 4"),
     Field("anomaly.window_s", 60, "int", "Window (s)", "Time bucket for event counting.", "mazlog", 1, 86400),
     Field("anomaly.z_threshold", 3.0, "float", "z-score threshold",
@@ -180,7 +78,6 @@ SCHEMA: list[Field] = [
     Field("anomaly.min_events", 10, "int", "Min events per anomaly",
           "A flagged window/source must contain at least this many events. On sparse logs most windows "
           "are empty, so a single event already scores z>3 without this floor.", "mazlog", 1, 1000000),
-    # ---------------------------------------------------------------- verifier (hallucination guard)
     Field("verifier.contained_cap", 92, "int", "Cap: CONTAINED",
           "Blocked/dropped attacks never exceed this confidence.", "Le2026 Fig. 9-b, 13", 0, 100),
     Field("verifier.suspicious_min", 60, "int", "SUSPICIOUS lower bound",
@@ -199,7 +96,6 @@ SCHEMA: list[Field] = [
           "list[str]", "CRITICAL evidence keywords",
           "CRITICAL is kept only when the evidence shows a crash, data corruption or outage.",
           "Le2026 Hallucination Guard"),
-    # ---------------------------------------------------------------- relator
     Field("relator.correlation_window_s", 600, "int", "Correlation window (s)",
           "Findings sharing an IP or user and closer than this form one incident.",
           "mazlog (entity+time correlation: Hmimou2025 Sec. III-E)", 1, 604800),
@@ -210,7 +106,6 @@ SCHEMA: list[Field] = [
     Field("relator.llm.timeout_s", 60, "int", "LLM timeout (s)", "", "mazlog", 1, 600),
 ]
 
-FIELDS = {f.path: f for f in SCHEMA}
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
@@ -236,11 +131,19 @@ def _get(d: dict, path: str, default: Any = KeyError) -> Any:
     return cur
 
 
-def defaults() -> dict:
-    out: dict = {}
-    for f in SCHEMA:
-        _set(out, f.path, copy.deepcopy(f.default))
-    return out
+def _in_range(f: Field, v: float) -> None:
+    if f.min is not None and v < f.min:
+        raise ConfigError(f"{f.path}: must be >= {f.min}")
+    if f.max is not None and v > f.max:
+        raise ConfigError(f"{f.path}: must be <= {f.max}")
+
+
+def _regex(f: Field, pattern: str) -> str:
+    try:
+        re.compile(pattern)
+    except re.error as e:
+        raise ConfigError(f"{f.path}: invalid regular expression '{pattern}' ({e})") from None
+    return pattern
 
 
 def _coerce(f: Field, value: Any) -> Any:
@@ -260,28 +163,70 @@ def _coerce(f: Field, value: Any) -> Any:
                 raise ValueError("expected integer")
         elif t == "float":
             v = float(value)
-        elif t in ("str", "time"):
+        elif t in ("str", "time", "regex"):
             v = str(value).strip()
             if t == "time" and not _TIME_RE.match(v):
                 raise ValueError("expected HH:MM")
-            return v
-        elif t == "list[str]":
+            return _regex(f, v) if t == "regex" else v
+        elif t.startswith("list["):
             if isinstance(value, str):
                 value = [x for x in (s.strip() for s in value.split(",")) if x]
-            return [str(x) for x in value]
-        elif t == "list[int]":
-            if isinstance(value, str):
-                value = [x for x in (s.strip() for s in value.split(",")) if x]
-            return [int(x) for x in value]
+            if t == "list[int]":
+                items = [int(x) for x in value]
+                for x in items:
+                    _in_range(f, x)
+                return items
+            items = [str(x) for x in value]
+            if t == "list[regex]":
+                for x in items:
+                    _regex(f, x)
+            elif t == "list[cidr]":
+                for x in items:
+                    try:
+                        ipaddress.ip_network(x, strict=False)
+                    except ValueError:
+                        raise ConfigError(f"{f.path}: invalid IP/CIDR '{x}'") from None
+            return items
         else:
             raise ValueError(f"unknown type {t}")
+    except ConfigError:
+        raise
     except (TypeError, ValueError) as e:
         raise ConfigError(f"{f.path}: {e}") from None
-    if f.min is not None and v < f.min:
-        raise ConfigError(f"{f.path}: must be >= {f.min}")
-    if f.max is not None and v > f.max:
-        raise ConfigError(f"{f.path}: must be <= {f.max}")
+    _in_range(f, v)
     return v
+
+
+def _rule_fields(rule: Rule) -> list[Field]:
+    """The settings of one rule: `enabled` plus one per detector parameter, defaults from the rule file."""
+    det = DETECTORS[rule.detector]
+    fields = [Field(f"rules.{rule.id}.enabled", True, "bool", rule.title, rule.description,
+                    "; ".join(rule.references))]
+    for p in det.params:
+        f = Field(f"rules.{rule.id}.{p.name}", rule.params[p.name], p.type, f"{rule.title}: {p.label}",
+                  p.description, p.source, p.min, p.max)
+        try:
+            if _coerce(f, f.default) != f.default:
+                raise ConfigError(f"{f.path}: expected {p.type}")
+        except ConfigError as e:
+            raise RuleError(f"{rule.path}: [detection] {str(e).removeprefix(f'rules.{rule.id}.')}") from None
+        fields.append(f)
+    error = det.check(rule.params) if det.check else None
+    if error:
+        raise RuleError(f"{rule.path}: [detection] {error}")
+    return fields
+
+
+RULES = builtin_rules()
+SCHEMA: list[Field] = SETTINGS + [f for rule_id in sorted(RULES) for f in _rule_fields(RULES[rule_id])]
+FIELDS = {f.path: f for f in SCHEMA}
+
+
+def defaults() -> dict:
+    out: dict = {}
+    for f in SCHEMA:
+        _set(out, f.path, copy.deepcopy(f.default))
+    return out
 
 
 def validate(user: dict) -> dict:
@@ -296,28 +241,11 @@ def validate(user: dict) -> dict:
     v = out["verifier"]
     if not v["low_max"] < v["suspicious_min"] <= v["suspicious_max"]:
         raise ConfigError("verifier: need low_max < suspicious_min <= suspicious_max")
-    if out["signatures"]["off_hours"]["start"] >= out["signatures"]["off_hours"]["end"]:
-        raise ConfigError("signatures.off_hours: start must be before end")
-    if any(d < 0 or d > 6 for d in out["signatures"]["off_hours"]["weekdays"]):
-        raise ConfigError("signatures.off_hours.weekdays: values must be 0..6")
-    for path in ("signatures.sensitive_files.patterns", "signatures.web_login.paths",
-                 "signatures.webshell.upload_dirs"):
-        for pat in _get(out, path):
-            try:
-                re.compile(pat)
-            except re.error as e:
-                raise ConfigError(f"{path}: invalid regular expression '{pat}' ({e})") from None
-    try:
-        re.compile(out["signatures"]["webshell"]["script_pattern"])
-    except re.error as e:
-        raise ConfigError(f"signatures.webshell.script_pattern: invalid regular expression ({e})") from None
-    import ipaddress
-
-    for net in out["signatures"]["unknown_ip"]["allowlist"]:
-        try:
-            ipaddress.ip_network(net, strict=False)
-        except ValueError:
-            raise ConfigError(f"signatures.unknown_ip.allowlist: invalid IP/CIDR '{net}'") from None
+    for rule in RULES.values():
+        check = DETECTORS[rule.detector].check
+        error = check(out["rules"][rule.id]) if check else None
+        if error:
+            raise ConfigError(f"rules.{rule.id}: {error}")
     return out
 
 
@@ -354,7 +282,7 @@ def override(cfg: dict, assignment: str) -> dict:
         value = json.loads(raw)
     except json.JSONDecodeError:
         value = raw
-    if FIELDS[path].type in ("str", "time"):
+    if FIELDS[path].type in ("str", "time", "regex"):
         value = raw  # keep text as typed
     out = copy.deepcopy(cfg)
     _set(out, path, value)

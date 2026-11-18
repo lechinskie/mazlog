@@ -1,0 +1,13 @@
+id = "app_exception"
+title = "Application error"
+status = "stable"
+description = "ERROR and CRITICAL application log messages, grouped by message template, with their stack traces."
+level = "critical"
+tags = []
+references = ["Hmimou2025 Fig. 4", "Le2026"]
+logsource = "app"
+falsepositives = ["Expected errors that the application logs at ERROR level"]
+
+[detection]
+detector = "app_error_template"
+explicit_pattern = '\b[\w.$]*(?:Exception|Error)\b|\b(?:errno|error code|code)[=: ]+\d+'

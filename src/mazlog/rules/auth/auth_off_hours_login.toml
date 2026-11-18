@@ -1,0 +1,15 @@
+id = "auth_off_hours_login"
+title = "Out-of-hours login"
+status = "stable"
+description = "Successful logins outside the business window."
+level = "medium"
+tags = ["attack.initial_access", "attack.t1078"]
+references = ["Hmimou2025 Fig. 4"]
+logsource = "auth"
+falsepositives = ["On-call work, other time zones, scheduled jobs that log in over SSH"]
+
+[detection]
+detector = "login_outside_hours"
+start = "08:00"
+end = "18:00"
+weekdays = [0, 1, 2, 3, 4]

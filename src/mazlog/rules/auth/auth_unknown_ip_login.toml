@@ -1,0 +1,13 @@
+id = "auth_unknown_ip_login"
+title = "Login from an unknown IP"
+status = "stable"
+description = "Successful logins from IPs outside the allowlist. Inactive while the allowlist is empty."
+level = "medium"
+tags = ["attack.initial_access", "attack.t1078"]
+references = ["Hmimou2025 Fig. 4"]
+logsource = "auth"
+falsepositives = ["Legitimate users on a new network or VPN exit"]
+
+[detection]
+detector = "login_outside_allowlist"
+allowlist = []

@@ -10,17 +10,17 @@
  "incidents": [
   {
    "rules": [
-    "error_burst",
-    "large_response",
-    "sensitive_file",
-    "web_attack",
-    "web_login_attack"
+    "web_attack_payload",
+    "web_error_burst",
+    "web_large_response",
+    "web_login_brute_force",
+    "web_sensitive_file"
    ],
    "severity": "HIGH",
    "detected": true,
    "findings": [
     {
-     "rule": "web_login_attack",
+     "rule": "web_login_brute_force",
      "category": "Brute Force",
      "tier": "CONFIRMED",
      "severity": "HIGH",
@@ -42,7 +42,7 @@
      ]
     },
     {
-     "rule": "sensitive_file",
+     "rule": "web_sensitive_file",
      "category": "Sensitive Data Exposure",
      "tier": "CONFIRMED",
      "severity": "HIGH",
@@ -59,7 +59,7 @@
      ]
     },
     {
-     "rule": "large_response",
+     "rule": "web_large_response",
      "category": "Large Data Transfer",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",
@@ -75,7 +75,7 @@
      ]
     },
     {
-     "rule": "large_response",
+     "rule": "web_large_response",
      "category": "Large Data Transfer",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",
@@ -91,7 +91,7 @@
      ]
     },
     {
-     "rule": "error_burst",
+     "rule": "web_error_burst",
      "category": "Injection Probing",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",
@@ -116,7 +116,7 @@
      ]
     },
     {
-     "rule": "web_attack",
+     "rule": "web_attack_payload",
      "category": "SQL Injection",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",
@@ -132,7 +132,7 @@
      ]
     },
     {
-     "rule": "web_attack",
+     "rule": "web_attack_payload",
      "category": "SQL Injection",
      "tier": "CONTAINED",
      "severity": "MEDIUM",
@@ -148,7 +148,7 @@
      ]
     },
     {
-     "rule": "web_attack",
+     "rule": "web_attack_payload",
      "category": "SQL Injection",
      "tier": "CONFIRMED",
      "severity": "HIGH",
@@ -168,17 +168,17 @@
   },
   {
    "rules": [
-    "rate_spike",
-    "scanner_user_agent",
-    "source_outlier",
-    "web_attack",
-    "web_scan"
+    "any_rate_spike",
+    "any_source_outlier",
+    "web_attack_payload",
+    "web_scan_404",
+    "web_scanner_user_agent"
    ],
    "severity": "MEDIUM",
    "detected": false,
    "findings": [
     {
-     "rule": "rate_spike",
+     "rule": "any_rate_spike",
      "category": "Anomalous Volume",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",
@@ -203,7 +203,7 @@
      ]
     },
     {
-     "rule": "source_outlier",
+     "rule": "any_source_outlier",
      "category": "Anomalous Source",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",
@@ -228,7 +228,7 @@
      ]
     },
     {
-     "rule": "web_scan",
+     "rule": "web_scan_404",
      "category": "Scanning",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",
@@ -253,7 +253,7 @@
      ]
     },
     {
-     "rule": "scanner_user_agent",
+     "rule": "web_scanner_user_agent",
      "category": "Scanning",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",
@@ -278,7 +278,7 @@
      ]
     },
     {
-     "rule": "web_attack",
+     "rule": "web_attack_payload",
      "category": "Path Traversal",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",
@@ -294,7 +294,7 @@
      ]
     },
     {
-     "rule": "web_attack",
+     "rule": "web_attack_payload",
      "category": "XSS",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",
@@ -313,13 +313,13 @@
   },
   {
    "rules": [
-    "http_5xx"
+    "web_server_error"
    ],
    "severity": "MEDIUM",
    "detected": false,
    "findings": [
     {
-     "rule": "http_5xx",
+     "rule": "web_server_error",
      "category": "Server Error",
      "tier": "PARTIAL",
      "severity": "MEDIUM",
@@ -345,13 +345,13 @@
   },
   {
    "rules": [
-    "web_attack"
+    "web_attack_payload"
    ],
    "severity": "MEDIUM",
    "detected": false,
    "findings": [
     {
-     "rule": "web_attack",
+     "rule": "web_attack_payload",
      "category": "Path Traversal",
      "tier": "CONTAINED",
      "severity": "MEDIUM",
@@ -367,7 +367,7 @@
      ]
     },
     {
-     "rule": "web_attack",
+     "rule": "web_attack_payload",
      "category": "Command Injection",
      "tier": "CONTAINED",
      "severity": "MEDIUM",
@@ -386,13 +386,13 @@
   },
   {
    "rules": [
-    "http_5xx"
+    "web_server_error"
    ],
    "severity": "MEDIUM",
    "detected": false,
    "findings": [
     {
-     "rule": "http_5xx",
+     "rule": "web_server_error",
      "category": "Server Error",
      "tier": "PARTIAL",
      "severity": "MEDIUM",
@@ -409,13 +409,13 @@
   },
   {
    "rules": [
-    "http_5xx"
+    "web_server_error"
    ],
    "severity": "MEDIUM",
    "detected": false,
    "findings": [
     {
-     "rule": "http_5xx",
+     "rule": "web_server_error",
      "category": "Server Error",
      "tier": "PARTIAL",
      "severity": "MEDIUM",

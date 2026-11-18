@@ -1,0 +1,45 @@
+id = "web_attack_payload"
+title = "Web attack payload"
+status = "stable"
+description = "SQL injection, XSS, path traversal or command injection payloads in the request target. Outcome by HTTP status: 2xx = CONFIRMED, blocked = CONTAINED, other = SUSPICIOUS."
+level = "high"
+tags = ["attack.initial_access", "attack.t1190", "attack.execution", "attack.t1059.004"]
+references = ["Le2026 Fig. 9-b", "Hmimou2025 Fig. 4", "mazlog (patterns)"]
+logsource = "web"
+falsepositives = ["Search queries or documentation pages that quote SQL, HTML or shell syntax", "Authorized penetration tests"]
+
+[detection]
+detector = "url_payload"
+blocked_statuses = [403, 406, 429, 444]
+sqli = true
+sqli_patterns = [
+    'union(?:\s|/\*.*?\*/)+(?:all\s+)?select',
+    ''''\s*(?:or|and)\s*'?\d+'?\s*=\s*'?\d+''',
+    '\bor\s+1\s*=\s*1\b',
+    '\b(?:sleep|benchmark|pg_sleep)\s*\(',
+    '\bwaitfor\s+delay\b',
+    '\binformation_schema\b',
+    ';\s*(?:drop|delete|insert|update)\s+\w',
+    ''''\s*(?:--|#)''',
+]
+xss = true
+xss_patterns = [
+    '<\s*script',
+    'javascript\s*:',
+    '\bon(?:error|load|mouseover|focus)\s*=',
+    '<\s*(?:img|svg|iframe|body)\b[^>]*>',
+    'document\.cookie',
+    '\balert\s*\(',
+]
+traversal = true
+traversal_patterns = [
+    '\.\./',
+    '\.\.\\',
+    '/etc/(?:passwd|shadow|hosts|group)\b',
+    '\b(?:win|boot)\.ini\b',
+    '/proc/self/',
+]
+cmdi = true
+cmdi_patterns = [
+    '(?:;|\||&&|\$\(|`)\s*(?:cat|ls|id|whoami|uname|wget|curl|nc|ncat|bash|sh|ping|python\d?|perl)\b',
+]

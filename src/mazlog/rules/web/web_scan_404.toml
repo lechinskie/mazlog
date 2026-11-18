@@ -1,0 +1,14 @@
+id = "web_scan_404"
+title = "Web scanning (404 burst)"
+status = "stable"
+description = "Many 404 responses for one IP: content discovery or scanning without a clear payload."
+level = "medium"
+tags = ["attack.reconnaissance", "attack.t1595.003"]
+references = ["Le2026 Fig. 9-b"]
+logsource = "web"
+falsepositives = ["Crawlers following broken links", "A client requesting many assets removed by a deployment"]
+
+[detection]
+detector = "http_404_burst"
+threshold = 20
+window_s = 60
