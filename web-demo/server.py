@@ -38,7 +38,7 @@ def _count_lines(path: Path) -> int:
 
 
 def faulty_findings(events: list[dict]) -> list[dict]:
-    """Three deliberately wrong findings, to show the Verifier catching them."""
+    """Three deliberately wrong findings about the first event, to show the Verifier catching them."""
     if not events:
         return []
     e = events[0]
@@ -152,7 +152,7 @@ def create_app(config_path: str | None = None) -> FastAPI:
                     if up is None:
                         await ws.send_json({"type": "error", "error": "Upload expired; choose the file again."})
                         return
-                    data, filename = await asyncio.to_thread(up["path"].read_bytes), up["filename"]
+                    data, filename = up["path"], up["filename"]
                 else:
                     data, filename = req.get("text", ""), req.get("filename") or "input.log"
                 await analyze(data, filename, cfg, observer=observer, delay_ms=int(req.get("delay_ms") or 0),

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from . import __version__
@@ -31,14 +33,19 @@ def cmd_analyze(args) -> int:
     from .pipeline import analyze_sync
 
     cfg = _load_cfg(args)
+    spooled = None
     if args.file == "-":
-        data, name = sys.stdin.buffer.read(), args.name or "stdin"
+        # the log is read more than once, so standard input is copied to a temporary file first
+        with tempfile.NamedTemporaryFile(prefix="mazlog-stdin-", delete=False) as tmp:
+            shutil.copyfileobj(sys.stdin.buffer, tmp)
+        data = spooled = Path(tmp.name)
+        name = args.name or "stdin"
     else:
-        p = Path(args.file)
-        if not p.is_file():
-            print(f"mazlog: not a file: {p}", file=sys.stderr)
+        data = Path(args.file)
+        if not data.is_file():
+            print(f"mazlog: not a file: {data}", file=sys.stderr)
             return 2
-        data, name = p.read_bytes(), args.name or p.name
+        name = args.name or data.name
 
     def obs(ev):
         if args.trace and ev["type"] == "message":
@@ -52,6 +59,9 @@ def cmd_analyze(args) -> int:
     except InputError as err:
         print(f"mazlog: input rejected: {err}", file=sys.stderr)
         return 2
+    finally:
+        if spooled:
+            spooled.unlink(missing_ok=True)
     if not args.quiet:
         print(to_text(rep, args.all), end="")
     if args.json:

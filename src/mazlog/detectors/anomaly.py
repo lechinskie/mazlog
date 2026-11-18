@@ -1,16 +1,17 @@
 """Statistical detectors, run by the Anomaly agent on events that have a timestamp.
 
-Findings are SUSPICIOUS: abnormal, but no proof of an attack.
+Findings are SUSPICIOUS: abnormal, but no proof of an attack. The statistics come from the profile, so
+the windows and sources to report are known before the events arrive.
 """
 
 from __future__ import annotations
 
 import math
 import statistics
-from collections import Counter, defaultdict
 
 from .. import governance as g
-from .base import Context, Param, detector
+from ..events import Event
+from .base import Context, Param, RuleRun, detector
 
 
 Z_THRESHOLD = Param("z_threshold", "float", "z-score threshold", "Flag scores at or above this value.", 0.5, 100)
@@ -19,22 +20,45 @@ MIN_EVENTS = Param("min_events", "int", "Min events", "Events a flagged window o
                    1, 1000000)
 
 
-def _finding(ctx: Context, rule, category: str, evs: list[dict], z: float, thr: float, description: str,
+class _Sample:
+    """The events behind an anomaly, in line order: the first ones, their number, users and time range."""
+
+    __slots__ = ("head", "n", "users", "first", "last", "seen_at")
+
+    def __init__(self, seen_at: tuple = ()):
+        self.head: list[Event] = []
+        self.n = 0
+        self.users: set = set()
+        self.first: Event | None = None  # earliest and latest event; the lowest line on equal times
+        self.last: Event | None = None
+        self.seen_at = seen_at
+
+    def add(self, e: Event, cap: int) -> None:
+        self.n += 1
+        if self.n <= cap:
+            self.head.append(e)
+        if e.user:
+            self.users.add(e.user)
+        if self.first is None:
+            self.first = self.last = e
+        elif e.epoch < self.first.epoch:
+            self.first = e
+        elif e.epoch > self.last.epoch:
+            self.last = e
+
+
+def _finding(ctx: Context, rule, category: str, evs: _Sample, z: float, thr: float, description: str,
              ips: list) -> dict:
-    shown = sorted(evs, key=lambda e: e.line)[:ctx.max_evidence]
-    ips = sorted({i for i in ips if i})
-    users = sorted({e.user for e in evs if e.user})
     return {
         "id": ctx.next_id("ANO"), "agent": ctx.agent, "rule": rule.id, "category": category,
         "domain": g.SECURITY, "tier": g.SUSPICIOUS, "severity": g.TIER_SEVERITY[g.SUSPICIOUS],
-        "confidence": int(min(99, 60 + 5 * (z - thr) + 2 * math.log2(max(2, len(evs))))),
-        "mitre": [], "entities": {"ips": ips, "users": users},
-        "first_epoch": min(e.epoch for e in evs), "last_epoch": max(e.epoch for e in evs),
-        "first_ts": min(evs, key=lambda e: e.epoch).timestamp,
-        "last_ts": max(evs, key=lambda e: e.epoch).timestamp,
-        "event_count": len(evs), "z_score": round(z, 2),
+        "confidence": int(min(99, 60 + 5 * (z - thr) + 2 * math.log2(max(2, evs.n)))),
+        "mitre": [], "entities": {"ips": sorted({i for i in ips if i}), "users": sorted(evs.users)},
+        "first_epoch": evs.first.epoch, "last_epoch": evs.last.epoch,
+        "first_ts": evs.first.timestamp, "last_ts": evs.last.timestamp,
+        "event_count": evs.n, "z_score": round(z, 2),
         "description": description,
-        "evidence": [{"line": e.line, "text": e.raw} for e in shown],
+        "evidence": [{"line": e.line, "text": e.raw} for e in evs.head],
     }
 
 
@@ -45,44 +69,74 @@ def _finding(ctx: Context, rule, category: str, evs: list[dict], z: float, thr: 
     MIN_EVENTS,
     agent="anomaly",
 )
-def rate_zscore(ctx: Context, rule, p: dict) -> list[dict]:
+class rate_zscore(RuleRun):
     """Events per time window, classic z-score across all windows of the log."""
-    win, thr, min_n, min_ev = p["window_s"], p["z_threshold"], p["min_samples"], p["min_events"]
-    if not ctx.events:
-        return []
-    buckets: dict[int, list[dict]] = defaultdict(list)
-    for e in ctx.events:
-        buckets[int(e.epoch // win)].append(e)
-    lo, hi = min(buckets), max(buckets)
-    n_windows = hi - lo + 1
-    if n_windows < min_n or n_windows > 5_000_000:
-        return []
-    counts = [len(buckets.get(i, ())) for i in range(lo, hi + 1)]
-    mean = sum(counts) / n_windows
-    sd = math.sqrt(sum((c - mean) ** 2 for c in counts) / n_windows)
-    if sd <= 0:
-        return []
-    spikes = sorted(i for i, evs in buckets.items() if len(evs) >= min_ev and (len(evs) - mean) / sd >= thr)
-    runs: list[list[int]] = []  # consecutive spike windows are one finding
-    for i in spikes:
-        if runs and i == runs[-1][-1] + 1:
-            runs[-1].append(i)
-        else:
-            runs.append([i])
-    out = []
-    for run in runs:
-        evs = [e for i in run for e in buckets[i]]
-        z = max((len(buckets[i]) - mean) / sd for i in run)
-        top = Counter(e.source_ip for e in evs if e.source_ip).most_common(1)
-        ip, ip_n = top[0] if top else (None, 0)
-        dominant = ip if ip and ip_n >= 0.5 * len(evs) else None
-        shown = [e for e in evs if e.source_ip == dominant] if dominant else evs
-        out.append(_finding(
-            ctx, rule, "Anomalous Volume", shown, z, thr,
-            f"{len(evs)} events in {len(run) * win}s vs. mean {mean:.1f} per {win}s window "
-            f"(z={z:.1f})" + (f"; {ip_n} from {dominant}." if dominant else "."),
-            [dominant] if dominant else []))
-    return out
+
+    stream = "events"
+
+    @staticmethod
+    def needs(p: dict, cfg: dict) -> dict:
+        return {"window_s": p["window_s"]}
+
+    def start(self) -> None:
+        p = self.p
+        self.runs: list[tuple] = []  # consecutive spike windows are one finding: (windows, z, whole, by IP)
+        self.run_of: dict[int, tuple] = {}
+        counts = self.ctx.profile.window_counts(p["window_s"])
+        if not counts:
+            return
+        lo, hi = min(counts), max(counts)
+        n_windows = hi - lo + 1
+        if n_windows < p["min_samples"] or n_windows > 5_000_000:
+            return
+        self.mean = mean = sum(counts.get(i, 0) for i in range(lo, hi + 1)) / n_windows
+        sd = math.sqrt(sum((counts.get(i, 0) - mean) ** 2 for i in range(lo, hi + 1)) / n_windows)
+        if sd <= 0:
+            return
+        spikes = sorted(i for i, c in counts.items() if c >= p["min_events"] and (c - mean) / sd >= p["z_threshold"])
+        windows: list[list[int]] = []
+        for i in spikes:
+            if windows and i == windows[-1][-1] + 1:
+                windows[-1].append(i)
+            else:
+                windows.append([i])
+        for run in windows:
+            entry = (run, max((counts[i] - mean) / sd for i in run), _Sample(), {})
+            self.runs.append(entry)
+            self.run_of.update(dict.fromkeys(run, entry))
+
+    def feed(self, events: list[Event]) -> None:
+        run_of, win, cap = self.run_of, self.p["window_s"], self.ctx.max_evidence
+        if not run_of:
+            return
+        for e in events:
+            window = int(e.epoch // win)
+            entry = run_of.get(window)
+            if entry is not None:
+                entry[2].add(e, cap)
+                ip = e.source_ip
+                if ip:
+                    sample = entry[3].get(ip)
+                    if sample is None:
+                        sample = entry[3][ip] = _Sample((window, e.line))
+                    elif window < sample.seen_at[0]:
+                        sample.seen_at = (window, e.line)
+                    sample.add(e, cap)
+
+    def finish(self) -> list[dict]:
+        win, thr = self.p["window_s"], self.p["z_threshold"]
+        out = []
+        for run, z, whole, by_ip in self.runs:
+            # the IP with most events; on a tie the one that appears first, by window and then by line
+            ip, top = max(by_ip.items(), key=lambda kv: (kv[1].n, -kv[1].seen_at[0], -kv[1].seen_at[1]),
+                          default=(None, None))
+            dominant = ip if ip and top.n >= 0.5 * whole.n else None
+            out.append(_finding(
+                self.ctx, self.rule, "Anomalous Volume", top if dominant else whole, z, thr,
+                f"{whole.n} events in {len(run) * win}s vs. mean {self.mean:.1f} per {win}s window "
+                f"(z={z:.1f})" + (f"; {top.n} from {dominant}." if dominant else "."),
+                [dominant] if dominant else []))
+        return out
 
 
 @detector(
@@ -92,36 +146,51 @@ def rate_zscore(ctx: Context, rule, p: dict) -> list[dict]:
     MIN_EVENTS,
     agent="anomaly",
 )
-def source_zscore(ctx: Context, rule, p: dict) -> list[dict]:
+class source_zscore(RuleRun):
     """Events per source IP, robust (median/MAD) z-score of log(count) across sources.
 
     Robust because one outlier can never reach z >= 3 with the classic score when there are few sources;
     log because per-IP volume in web traffic is heavy-tailed, so on the raw scale almost every busy client
     is an outlier.
     """
-    thr, min_n, min_ev = p["z_threshold"], p["min_samples"], p["min_events"]
-    per_src: dict[str, list[dict]] = defaultdict(list)
-    for e in ctx.events:
-        if e.source_ip:
-            per_src[e.source_ip].append(e)
-    if len(per_src) < min_n:
-        return []
-    totals = {ip: len(v) for ip, v in per_src.items()}
-    logs = {ip: math.log(n) for ip, n in totals.items()}
-    vals = list(logs.values())
-    med = statistics.median(vals)
-    mad = statistics.median(abs(v - med) for v in vals)
-    sd = statistics.pstdev(vals)
-    mean = statistics.mean(vals)
-    out = []
-    for ip, n in totals.items():
-        if mad > 0:
-            z = 0.6745 * (logs[ip] - med) / mad
-        else:
-            z = (logs[ip] - mean) / sd if sd else 0.0
-        if z >= thr and n >= min_ev:
-            out.append(_finding(
-                ctx, rule, "Anomalous Source", per_src[ip], z, thr,
-                f"{ip} produced {n} events vs. median {math.exp(med):.0f} per source "
-                f"(robust z on log scale = {z:.1f}).", [ip]))
-    return out
+
+    stream = "events"
+
+    @staticmethod
+    def needs(p: dict, cfg: dict) -> dict:
+        return {"sources": True}
+
+    def start(self) -> None:
+        thr, min_ev = self.p["z_threshold"], self.p["min_events"]
+        self.outliers: dict[str, tuple] = {}  # IP -> (z, events)
+        totals = self.ctx.profile.sources
+        if len(totals) < self.p["min_samples"]:
+            return
+        logs = {ip: math.log(n) for ip, n in totals.items()}
+        vals = list(logs.values())
+        self.median = med = statistics.median(vals)
+        mad = statistics.median(abs(v - med) for v in vals)
+        sd = statistics.pstdev(vals)
+        mean = statistics.mean(vals)
+        for ip, n in totals.items():
+            if mad > 0:
+                z = 0.6745 * (logs[ip] - med) / mad
+            else:
+                z = (logs[ip] - mean) / sd if sd else 0.0
+            if z >= thr and n >= min_ev:
+                self.outliers[ip] = (z, _Sample())
+
+    def feed(self, events: list[Event]) -> None:
+        outliers, cap = self.outliers, self.ctx.max_evidence
+        if not outliers:
+            return
+        for e in events:
+            if e.source_ip in outliers:
+                outliers[e.source_ip][1].add(e, cap)
+
+    def finish(self) -> list[dict]:
+        thr = self.p["z_threshold"]
+        return [_finding(
+            self.ctx, self.rule, "Anomalous Source", evs, z, thr,
+            f"{ip} produced {evs.n} events vs. median {math.exp(self.median):.0f} per source "
+            f"(robust z on log scale = {z:.1f}).", [ip]) for ip, (z, evs) in self.outliers.items()]

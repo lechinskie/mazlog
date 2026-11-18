@@ -134,9 +134,8 @@ def test_input_validation():
         validate_input(b"\x00\x01\x02", "a.log", cfg)
     with pytest.raises(InputError):
         validate_input(b"hello", "a.exe", cfg)
-    assert validate_input(b"hello", "auth.log.1", cfg) == "hello"
-    assert validate_input(b"hello", "ssl_access_log", cfg) == "hello"
-    assert validate_input(b"hello", "access_log.3", cfg) == "hello"
+    for name in ("auth.log.1", "ssl_access_log", "access_log.3"):
+        assert list(validate_input(b"hello", name, cfg).blocks(10)) == [["hello"]]
 
 
 def test_large_input_is_split_into_bounded_blocks():
@@ -211,9 +210,10 @@ def test_message_protocol(samples):
         assert (m["protocol"] == "fipa-request") == bool(m["reply_with"] or m["in_reply_to"])
     requests = [m for m in rep["trace"] if m["performative"] == "REQUEST"]
     assert requests and all(m["reply_with"] and m["receiver"] == "normalizer" for m in requests)
+    assert [m["content"]["phase"] for m in requests] == ["profile", "profile", "detect", "detect"]
     replies = [m for m in rep["trace"] if m["in_reply_to"]]
     assert [(m["sender"], m["receiver"], m["in_reply_to"]) for m in replies] == [
-        ("normalizer", "coordinator", requests[-1]["reply_with"])]
+        ("normalizer", "coordinator", "profile-end"), ("normalizer", "coordinator", "detect-end")]
     assert set(rep["run"]["stages"]) == {"normalizer", "signatures", "anomaly", "verifier", "relator"}
 
 

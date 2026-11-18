@@ -1,26 +1,36 @@
-"""1. Coordinator: validates the input, detects the log type and sends the log in blocks to the Normalizer."""
+"""1. Coordinator: validates the input, detects the log type and sends the log in blocks to the Normalizer.
+
+The blocks are sent twice. In the profile round the Normalizer measures the log as a whole (event rates,
+sources, response sizes); in the detection round it sends the events to the detectors.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import PurePath
 from typing import Any
 
-from ..bus import FAILURE, INFORM, REQUEST, Message
+from ..bus import FAILURE, REQUEST, INFORM, Message
 from ..parsers import detect_file_type
+from ..source import LogSource
 from .base import AGENT_ORDER, COORDINATOR, NORMALIZER, VERIFIER, Agent
+
+PHASES = ("profile", "detect")
+MAX_BLOCK_LINES = 50_000  # keeps the memory of a run independent of the size of the log
 
 
 class InputError(ValueError):
     pass
 
 
-def validate_input(data: bytes | str, filename: str, cfg: dict) -> str:
+def validate_input(data: bytes | str | os.PathLike, filename: str, cfg: dict) -> LogSource:
+    """Check the input and return it as a scanned LogSource. `data` is the log itself, or the path of a file."""
     c = cfg["coordinator"]
-    raw = data.encode() if isinstance(data, str) else data
-    if len(raw) == 0:
+    source = LogSource(data)
+    if source.size == 0:
         raise InputError("The log is empty.")
-    if len(raw) > c["max_file_mb"] * 1024 * 1024:
+    if source.size > c["max_file_mb"] * 1024 * 1024:
         raise InputError(f"File is larger than {c['max_file_mb']} MB.")
     exts = [e.lower() for e in c["allowed_extensions"]]
     if exts and filename:
@@ -30,12 +40,17 @@ def validate_input(data: bytes | str, filename: str, cfg: dict) -> str:
         named_by_content = all(s[1:].isdigit() for s in suffixes)
         if not named_by_content and not any(s in exts for s in suffixes):
             raise InputError(f"Unsupported extension for '{filename}'. Accepted: {', '.join(exts)}")
-    if b"\x00" in raw[:8192]:
+    if b"\x00" in source.start(8192):
         raise InputError("The file looks binary, not a text log.")
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return raw.decode("latin-1")
+    source.scan()
+    return source
+
+
+def block_size(lines: int, cfg: dict) -> int:
+    """Lines per block: the configured size, more for a large log so that it has at most `max_chunks`
+    blocks, but never more than MAX_BLOCK_LINES unless the configured size says so."""
+    c = cfg["coordinator"]
+    return max(c["chunk_size"], min(-(-lines // c["max_chunks"]), MAX_BLOCK_LINES))
 
 
 class Coordinator(Agent):
@@ -47,25 +62,26 @@ class Coordinator(Agent):
         self.stages_done: dict[str, Any] = {}
         self.meta: dict[str, Any] = {}
 
-    async def start(self, text: str, filename: str) -> None:
+    async def start(self, source: LogSource, filename: str) -> None:
         await self.set_state("working", "validating input")
-        lines = text.splitlines()
-        log_type = detect_file_type(lines)
-        c = self.cfg["coordinator"]
-        # Large files: grow the block so the conversation stays at most `max_chunks` blocks long.
-        size = max(c["chunk_size"], -(-len(lines) // c["max_chunks"]))
-        chunks = [lines[i:i + size] for i in range(0, len(lines), size)]
-        self.meta = {"filename": filename, "lines": len(lines), "log_type": log_type, "chunks": len(chunks),
-                     "chunk_size": size}
+        lines = len(source)
+        log_type = detect_file_type(source.head(200))
+        size = block_size(lines, self.cfg)
+        chunks = -(-lines // size)
+        self.meta = {"filename": filename, "lines": lines, "log_type": log_type, "chunks": chunks, "chunk_size": size}
         await self.bus.emit({"type": "run_meta", **self.meta})
-        # Keep the original lines for the Verifier (verbatim check).
-        await self.send(VERIFIER, INFORM, {"type": "original_lines", "lines": lines})
-        for i, chunk in enumerate(chunks):
-            await self.send(NORMALIZER, REQUEST, {
-                "type": "chunk", "chunk_id": i, "of": len(chunks), "start_line": i * size + 1,
-                "log_type": log_type, "lines": chunk}, reply_with=f"chunk-{i}")
-        await self.send(NORMALIZER, REQUEST, {"type": "end", "chunks": len(chunks)}, reply_with="end")
-        await self.set_state("waiting", f"{len(chunks)} block(s) dispatched")
+        # The Verifier checks evidence against the original lines, which it reads from the source.
+        await self.send(VERIFIER, INFORM, {"type": "original_lines", "lines": source})
+        for phase in PHASES:
+            i = 0
+            for block in source.blocks(size):
+                await self.send(NORMALIZER, REQUEST, {
+                    "type": "chunk", "phase": phase, "chunk_id": i, "of": chunks, "start_line": i * size + 1,
+                    "log_type": log_type, "total_lines": lines, "lines": block}, reply_with=f"{phase}-{i}")
+                i += 1
+            await self.send(NORMALIZER, REQUEST, {"type": "end", "phase": phase, "chunks": chunks},
+                            reply_with=f"{phase}-end")
+            await self.set_state("waiting", f"{chunks} block(s) dispatched, {phase} round")
 
     async def handle(self, msg: Message) -> None:
         c = msg.content

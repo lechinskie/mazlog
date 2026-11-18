@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from ..bus import INFORM, Message
 from ..governance import audit_finding
+from ..source import LogSource
 from .base import ANOMALY, RELATOR, SIGNATURES, VERIFIER, Agent
 
 
@@ -17,7 +18,7 @@ class Verifier(Agent):
 
     def __init__(self, bus, cfg):
         super().__init__(bus, cfg)
-        self.originals: list[str] = []
+        self.originals: LogSource | list[str] = []  # original line i is originals[i - 1]
         self.done: set[str] = set()
         self.accepted: list[dict] = []
         self.audit: list[dict] = []

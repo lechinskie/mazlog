@@ -6,11 +6,11 @@ import base64
 import binascii
 import re
 import statistics
-from collections import defaultdict
 from urllib.parse import unquote_plus
 
 from .. import governance as g
-from .base import Context, Param, clusters, detector, max_in_window
+from ..events import WebEvent
+from .base import Bursts, Matcher, Param, RuleRun, detector, fallback_page_needs
 
 WINDOW_MAX = 86400
 
@@ -19,24 +19,26 @@ WINDOW_MAX = 86400
     Param("threshold", "int", "404 count", "404 responses for one IP inside the window.", 2, 1000000),
     Param("window_s", "int", "Window (s)", "Sliding window.", 1, WINDOW_MAX),
 )
-def http_404_burst(ctx: Context, rule, p: dict) -> list[dict]:
-    win, thr = p["window_s"], p["threshold"]
-    by_ip: dict[str, list[dict]] = defaultdict(list)
-    for e in ctx.web:
-        if e.status == 404:
-            by_ip[e.source_ip].append(e)
-    out = []
-    for ip, evs in by_ip.items():
-        for cl in clusters(evs, win):
-            peak = max_in_window(cl, win)
-            if peak >= thr:
-                out.append(ctx.finding(
-                    rule, category="Scanning", domain=g.SECURITY, tier=g.SUSPICIOUS,
-                    mitre=["T1595.003"], evs=cl, total=len(cl),
-                    description=f"{len(cl)} HTTP 404 responses for {ip} (peak {peak} in {win}s): "
-                                f"content discovery / scanning without a clear payload.",
-                    ips=[ip]))
-    return out
+class http_404_burst(RuleRun):
+    stream = "web"
+
+    def start(self) -> None:
+        self.bursts = Bursts(self.ctx.max_evidence, self.p["window_s"], self.p["threshold"])
+
+    def feed(self, events: list[WebEvent]) -> None:
+        add = self.bursts.add
+        for e in events:
+            if e.status == 404:
+                add(e.source_ip, e)
+
+    def finish(self) -> list[dict]:
+        win = self.p["window_s"]
+        return [self.ctx.finding(
+            self.rule, category="Scanning", domain=g.SECURITY, tier=g.SUSPICIOUS,
+            mitre=["T1595.003"], evs=cl, total=cl.n,
+            description=f"{cl.n} HTTP 404 responses for {ip} (peak {cl.peak} in {win}s): "
+                        f"content discovery / scanning without a clear payload.",
+            ips=[ip]) for ip, cl in self.bursts.qualifying()]
 
 
 @detector(
@@ -46,82 +48,130 @@ def http_404_burst(ctx: Context, rule, p: dict) -> list[dict]:
     Param("patterns", "list[regex]", "Payload patterns", "Regular expressions matched (case-insensitive) on the "
           "URL-decoded request target."),
 )
-def url_payload(ctx: Context, rule, p: dict) -> list[dict]:
+class url_payload(RuleRun):
     """Payload patterns on the twice URL-decoded request target; one finding per source IP and outcome."""
-    blocked = set(p["blocked_statuses"])
-    patterns = [re.compile(x, re.I) for x in p["patterns"]]
-    cat = p["category"]
-    groups: dict[tuple, list[dict]] = defaultdict(list)
-    for e in ctx.web:
-        if not any(r.search(e.target) for r in patterns):
-            continue
-        status = e.status
-        if 200 <= status < 300:
-            tier = g.CONFIRMED
-        elif status in blocked:
-            tier = g.CONTAINED
-        else:
-            tier = g.SUSPICIOUS
-        groups[(e.source_ip, tier)].append(e)
-    out = []
-    for (ip, tier), evs in groups.items():
-        statuses = sorted({e.status for e in evs})
-        outcome = {g.CONFIRMED: "server answered with success", g.CONTAINED: "request was blocked",
-                   g.SUSPICIOUS: "no evidence of success"}[tier]
-        out.append(ctx.finding(
-            rule, category=cat, domain=g.SECURITY, tier=tier, mitre=rule.techniques, evs=evs,
-            description=f"{len(evs)} request(s) from {ip} carrying {cat} payloads; HTTP {statuses}: {outcome}.",
-            ips=[ip], users=[e.user for e in evs]))
-    return out
+
+    stream = "web"
+
+    def start(self) -> None:
+        self.blocked = set(self.p["blocked_statuses"])
+        self.match = Matcher(self.p["patterns"])
+        self.groups: dict[tuple, object] = {}
+
+    def feed(self, events: list[WebEvent]) -> None:
+        match, known = self.match, self.match.cache
+        for e in events:
+            hit = known.get(e.target)
+            if hit is None:
+                hit = match(e.target)
+            if not hit:
+                continue
+            status = e.status
+            if 200 <= status < 300:
+                tier = g.CONFIRMED
+            elif status in self.blocked:
+                tier = g.CONTAINED
+            else:
+                tier = g.SUSPICIOUS
+            group = self.groups.get((e.source_ip, tier))
+            if group is None:
+                group = self.groups[(e.source_ip, tier)] = self.ctx.group((set(), set()))
+            group.add(e)
+            group.info[0].add(status)
+            group.info[1].add(e.user)
+
+    def finish(self) -> list[dict]:
+        cat = self.p["category"]
+        out = []
+        for (ip, tier), evs in self.groups.items():
+            statuses, users = evs.info
+            outcome = {g.CONFIRMED: "server answered with success", g.CONTAINED: "request was blocked",
+                       g.SUSPICIOUS: "no evidence of success"}[tier]
+            out.append(self.ctx.finding(
+                self.rule, category=cat, domain=g.SECURITY, tier=tier, mitre=self.rule.techniques, evs=evs,
+                description=f"{evs.n} request(s) from {ip} carrying {cat} payloads; HTTP {sorted(statuses)}: "
+                            f"{outcome}.",
+                ips=[ip], users=users))
+        return out
 
 
 @detector(
     Param("patterns", "list[str]", "Scanner names", "Case-insensitive substrings searched in the User-Agent."),
 )
-def user_agent_substring(ctx: Context, rule, p: dict) -> list[dict]:
-    names = [x.lower() for x in p["patterns"]]
-    groups: dict[tuple, list[dict]] = defaultdict(list)
-    for e in ctx.web:
-        ua = e.user_agent.lower()
-        if ua:
-            tool = next((t for t in names if t in ua), None)
+class user_agent_substring(RuleRun):
+    stream = "web"
+
+    def start(self) -> None:
+        self.names = [x.lower() for x in self.p["patterns"]]
+        self.tools: dict[str, str | None] = {}  # User-Agent -> the first scanner name it contains
+        self.groups: dict[tuple, object] = {}
+
+    def feed(self, events: list[WebEvent]) -> None:
+        tools = self.tools
+        for e in events:
+            ua = e.user_agent
+            try:
+                tool = tools[ua]
+            except KeyError:
+                low = ua.lower()
+                if len(tools) >= 50_000:
+                    tools.clear()
+                tool = tools[ua] = next((t for t in self.names if t in low), None) if low else None
             if tool:
-                groups[(e.source_ip, tool)].append(e)
-    return [ctx.finding(
-        rule, category="Scanning", domain=g.SECURITY, tier=g.SUSPICIOUS,
-        mitre=["T1595.002"], evs=evs,
-        description=f"{len(evs)} request(s) from {ip} with scanner User-Agent '{tool}'.",
-        ips=[ip]) for (ip, tool), evs in groups.items()]
+                group = self.groups.get((e.source_ip, tool))
+                if group is None:
+                    group = self.groups[(e.source_ip, tool)] = self.ctx.group()
+                group.add(e)
+
+    def finish(self) -> list[dict]:
+        return [self.ctx.finding(
+            self.rule, category="Scanning", domain=g.SECURITY, tier=g.SUSPICIOUS,
+            mitre=["T1595.002"], evs=evs,
+            description=f"{evs.n} request(s) from {ip} with scanner User-Agent '{tool}'.",
+            ips=[ip]) for (ip, tool), evs in self.groups.items()]
 
 
 @detector(
     Param("patterns", "list[regex]", "Sensitive path patterns",
           "Regular expressions matched (case-insensitive) on the URL path without query string."),
 )
-def served_path_match(ctx: Context, rule, p: dict) -> list[dict]:
-    pats = [re.compile(x, re.I) for x in p["patterns"]]
-    shell_sizes = ctx.fallback_sizes
-    groups: dict[str, list[dict]] = defaultdict(list)
-    for e in ctx.web:
-        size = e.size
-        if 200 <= e.status < 300 and size > 0 and size not in shell_sizes:
-            if any(r.search(e.url_path) for r in pats):
-                groups[e.source_ip].append(e)
-    out = []
-    for ip, evs in groups.items():
-        paths = sorted({e.url_path for e in evs})
-        total = sum(e.size for e in evs)
-        out.append(ctx.finding(
-            rule, category="Sensitive Data Exposure", domain=g.SECURITY, tier=g.CONFIRMED,
-            mitre=["T1552.001"], evs=evs,
-            description=f"{len(evs)} successful download(s) of sensitive path(s) by {ip} "
-                        f"({total / 1048576:.1f} MB): {', '.join(paths[:6])}"
-                        + (f" (+{len(paths) - 6} more)" if len(paths) > 6 else "") + ".",
-            ips=[ip]))
-    return out
+class served_path_match(RuleRun):
+    stream = "web"
+
+    @staticmethod
+    def needs(p: dict, cfg: dict) -> dict:
+        return fallback_page_needs(cfg)
+
+    def start(self) -> None:
+        self.match = Matcher(self.p["patterns"])
+        self.groups: dict[str, object] = {}
+
+    def feed(self, events: list[WebEvent]) -> None:
+        match, shell_sizes = self.match, self.ctx.fallback_sizes
+        for e in events:
+            if 200 <= e.status < 300 and e.size > 0 and e.size not in shell_sizes and match(e.url_path):
+                group = self.groups.get(e.source_ip)
+                if group is None:
+                    group = self.groups[e.source_ip] = self.ctx.group([set(), 0])
+                group.add(e)
+                group.info[0].add(e.url_path)
+                group.info[1] += e.size
+
+    def finish(self) -> list[dict]:
+        out = []
+        for ip, evs in self.groups.items():
+            paths, total = sorted(evs.info[0]), evs.info[1]
+            out.append(self.ctx.finding(
+                self.rule, category="Sensitive Data Exposure", domain=g.SECURITY, tier=g.CONFIRMED,
+                mitre=["T1552.001"], evs=evs,
+                description=f"{evs.n} successful download(s) of sensitive path(s) by {ip} "
+                            f"({total / 1048576:.1f} MB): {', '.join(paths[:6])}"
+                            + (f" (+{len(paths) - 6} more)" if len(paths) > 6 else "") + ".",
+                ips=[ip]))
+        return out
 
 
-def _decoded_params(e: dict) -> list[str]:
+def _decoded_params(e: WebEvent) -> list[str]:
     """Query values that are valid base64 of printable text (how many web shells receive commands)."""
     query = e.path.partition("?")[2]
     out = []
@@ -145,28 +195,52 @@ def _decoded_params(e: dict) -> list[str]:
     Param("upload_dirs", "list[regex]", "Upload/static directories",
           "Regular expressions matched on the URL path. A script under one of them is treated as planted."),
 )
-def script_in_upload_dir(ctx: Context, rule, p: dict) -> list[dict]:
-    script = re.compile(p["script_pattern"], re.I)
-    dirs = [re.compile(x, re.I) for x in p["upload_dirs"]]
-    shell_sizes = ctx.fallback_sizes
-    groups: dict[tuple, list[dict]] = defaultdict(list)
-    for e in ctx.web:
-        size = e.size
-        if not 200 <= e.status < 300 or size in shell_sizes:
-            continue
-        path = e.url_path
-        if script.search(path) and any(r.search(path) for r in dirs):
-            groups[(e.source_ip, path)].append(e)
-    out = []
-    for (ip, path), evs in groups.items():
-        cmds = list(dict.fromkeys(c for e in evs for c in _decoded_params(e)))
-        desc = f"{len(evs)} successful request(s) by {ip} to the script {path}, which sits in an upload/static directory"
-        if cmds:
-            desc += f"; decoded parameters: {'; '.join(c[:60] for c in cmds[:5])}" + (" ..." if len(cmds) > 5 else "")
-        out.append(ctx.finding(
-            rule, category="Web Shell", domain=g.SECURITY, tier=g.CONFIRMED,
-            mitre=["T1505.003", "T1059"], evs=evs, description=desc + ".", ips=[ip]))
-    return out
+class script_in_upload_dir(RuleRun):
+    stream = "web"
+    COMMANDS_KEPT = 6  # the description shows five and says whether there are more
+
+    @staticmethod
+    def needs(p: dict, cfg: dict) -> dict:
+        return fallback_page_needs(cfg)
+
+    def start(self) -> None:
+        script, dirs = Matcher([self.p["script_pattern"]]), Matcher(self.p["upload_dirs"])
+        self.planted: dict[str, bool] = {}
+        self.is_planted = lambda path: script(path) and dirs(path)
+        self.groups: dict[tuple, object] = {}
+
+    def feed(self, events: list[WebEvent]) -> None:
+        shell_sizes, planted = self.ctx.fallback_sizes, self.planted
+        for e in events:
+            if not 200 <= e.status < 300 or e.size in shell_sizes:
+                continue
+            path = e.url_path
+            hit = planted.get(path)
+            if hit is None:
+                if len(planted) >= 50_000:
+                    planted.clear()
+                hit = planted[path] = self.is_planted(path)
+            if hit:
+                group = self.groups.get((e.source_ip, path))
+                if group is None:
+                    group = self.groups[(e.source_ip, path)] = self.ctx.group({})
+                group.add(e)
+                if len(group.info) < self.COMMANDS_KEPT and "?" in e.path:
+                    for cmd in _decoded_params(e):
+                        if len(group.info) < self.COMMANDS_KEPT:
+                            group.info.setdefault(cmd)
+
+    def finish(self) -> list[dict]:
+        out = []
+        for (ip, path), evs in self.groups.items():
+            cmds = list(evs.info)
+            desc = f"{evs.n} successful request(s) by {ip} to the script {path}, which sits in an upload/static directory"
+            if cmds:
+                desc += f"; decoded parameters: {'; '.join(c[:60] for c in cmds[:5])}" + (" ..." if len(cmds) > 5 else "")
+            out.append(self.ctx.finding(
+                self.rule, category="Web Shell", domain=g.SECURITY, tier=g.CONFIRMED,
+                mitre=["T1505.003", "T1059"], evs=evs, description=desc + ".", ips=[ip]))
+        return out
 
 
 @detector(
@@ -175,33 +249,58 @@ def script_in_upload_dir(ctx: Context, rule, p: dict) -> list[dict]:
     Param("min_samples", "int", "Min requests per path", "A path with fewer 2xx requests is compared with the "
           "site-wide median instead of its own.", 2, 100000),
 )
-def response_size_outlier(ctx: Context, rule, p: dict) -> list[dict]:
-    """The baseline is the path's median size, or the site-wide median below `min_samples` requests."""
-    min_n = p["min_samples"]
-    ok = [e for e in ctx.web if 200 <= e.status < 300]
-    if not ok:
-        return []
-    by_path: dict[str, list[int]] = defaultdict(list)
-    for e in ok:
-        by_path[e.url_path].append(e.size)
-    site = statistics.median(e.size for e in ok)
-    base = {path: (statistics.median(v) if len(v) >= min_n else site) for path, v in by_path.items()}
-    floor = p["min_mb"] * 1048576
-    groups: dict[tuple, list[dict]] = defaultdict(list)
-    for e in ok:
-        size, path = e.size, e.url_path
-        if size >= floor and size >= p["factor"] * max(1, base[path]):
-            groups[(e.source_ip, path)].append(e)
-    out = []
-    for (ip, path), evs in groups.items():
-        biggest = max(e.size for e in evs)
-        out.append(ctx.finding(
-            rule, category="Large Data Transfer", domain=g.SECURITY, tier=g.SUSPICIOUS,
-            mitre=["T1213"], evs=evs,
-            description=f"{len(evs)} response(s) of up to {biggest / 1048576:.1f} MB on {path} for {ip} "
-                        f"(baseline {base[path] / 1024:.1f} KB, x{biggest / max(1, base[path]):.0f}).",
-            ips=[ip]))
-    return out
+class response_size_outlier(RuleRun):
+    """The baseline is the path's median size, or the site-wide median below `min_samples` requests.
+
+    Only paths that served a response large enough to be flagged are followed: their response sizes for
+    the median, and their large responses as candidates.
+    """
+
+    stream = "web"
+
+    @staticmethod
+    def needs(p: dict, cfg: dict) -> dict:
+        return {"sizes": True, "large_size": max(p["min_mb"] * 1048576, p["factor"])}
+
+    def start(self) -> None:
+        self.floor = self.p["min_mb"] * 1048576
+        self.sizes: dict[str, list[int]] = {path: [] for path in self.ctx.profile.large_paths}
+        self.candidates: list[WebEvent] = []
+
+    def feed(self, events: list[WebEvent]) -> None:
+        sizes, floor, factor = self.sizes, self.floor, self.p["factor"]
+        if not sizes:
+            return
+        for e in events:
+            if 200 <= e.status < 300 and e.url_path in sizes:
+                sizes[e.url_path].append(e.size)
+                if e.size >= floor and e.size >= factor:
+                    self.candidates.append(e)
+
+    def finish(self) -> list[dict]:
+        if not self.candidates:
+            return []
+        min_n, factor = self.p["min_samples"], self.p["factor"]
+        site = self.ctx.profile.median_size()
+        base = {path: (statistics.median(v) if len(v) >= min_n else site) for path, v in self.sizes.items() if v}
+        groups: dict[tuple, object] = {}
+        for e in self.candidates:
+            if e.size >= factor * max(1, base[e.url_path]):
+                group = groups.get((e.source_ip, e.url_path))
+                if group is None:
+                    group = groups[(e.source_ip, e.url_path)] = self.ctx.group(0)
+                group.add(e)
+                group.info = max(group.info, e.size)
+        out = []
+        for (ip, path), evs in groups.items():
+            biggest = evs.info
+            out.append(self.ctx.finding(
+                self.rule, category="Large Data Transfer", domain=g.SECURITY, tier=g.SUSPICIOUS,
+                mitre=["T1213"], evs=evs,
+                description=f"{evs.n} response(s) of up to {biggest / 1048576:.1f} MB on {path} for {ip} "
+                            f"(baseline {base[path] / 1024:.1f} KB, x{biggest / max(1, base[path]):.0f}).",
+                ips=[ip]))
+        return out
 
 
 @detector(
@@ -213,79 +312,119 @@ def response_size_outlier(ctx: Context, rule, p: dict) -> list[dict]:
     Param("failure_statuses", "list[int]", "Login failure statuses", "HTTP statuses that mean the login was "
           "refused."),
 )
-def http_login_failure_burst(ctx: Context, rule, p: dict) -> list[dict]:
-    win, thr = p["window_s"], p["threshold"]
-    pats = [re.compile(x, re.I) for x in p["paths"]]
-    fail_st = set(p["failure_statuses"])
-    fails: dict[str, list[dict]] = defaultdict(list)
-    wins: dict[tuple, list[dict]] = defaultdict(list)
-    for e in ctx.web:
-        if e.method != "POST" or not any(r.search(e.url_path) for r in pats):
-            continue
-        if e.status in fail_st:
-            fails[e.source_ip].append(e)
-        elif 200 <= e.status < 300:
-            wins[(e.source_ip, e.url_path)].append(e)
-    out = []
-    for ip, evs in fails.items():
-        for cl in clusters(evs, win):
-            peak = max_in_window(cl, win)
-            if peak < thr:
+class http_login_failure_burst(RuleRun):
+    """A burst remembers, per path, the successful logins of its IP that fall inside it or up to one window
+    after it: [count, first]. Only those on a path the burst failed on count in the end."""
+
+    stream = "web"
+
+    def start(self) -> None:
+        self.win = self.p["window_s"]
+        self.is_login = Matcher(self.p["paths"])
+        self.fail_statuses = set(self.p["failure_statuses"])
+        self.bursts = Bursts(self.ctx.max_evidence, self.win, self.p["threshold"])
+        self.same_second: list[WebEvent] = []  # successes at the latest time seen: a burst may start there
+
+    def _success(self, burst, e: WebEvent) -> None:
+        seen = burst.info[1].get(e.url_path)
+        if seen is None:
+            burst.info[1][e.url_path] = [1, e]
+        else:
+            seen[0] += 1
+
+    def feed(self, events: list[WebEvent]) -> None:
+        win, is_login, fail_statuses, bursts = self.win, self.is_login, self.fail_statuses, self.bursts
+        for e in events:
+            if e.method != "POST" or not is_login(e.url_path):
                 continue
-            start, end = cl[0].epoch, cl[-1].epoch
-            paths = {e.url_path for e in cl}
-            ok = sorted((x for pth in paths for x in wins.get((ip, pth), [])
-                         if start <= x.epoch <= end + win), key=lambda x: x.epoch)
-            tier = g.CONFIRMED if ok else g.CONTAINED
-            out.append(ctx.finding(
-                rule, category="Brute Force", domain=g.SECURITY, tier=tier,
-                mitre=["T1110", "T1078"] if ok else ["T1110"], evs=cl, extra_evidence=ok[:1],
-                total=len(cl) + len(ok),
-                description=f"{len(cl)} refused web login(s) from {ip} on {', '.join(sorted(paths))} "
-                            f"(peak {peak} in {win}s)"
-                            + (f", followed by {len(ok)} successful login(s)." if ok else ", no success seen."),
+            if e.status in fail_statuses:
+                burst = bursts.add(e.source_ip, e)
+                if burst.info is None:
+                    burst.info = (set(), {})  # paths that failed, successes per path
+                    for s in self.same_second:
+                        if s.epoch == e.epoch and s.source_ip == e.source_ip:
+                            self._success(burst, s)
+                burst.info[0].add(e.url_path)
+            elif 200 <= e.status < 300:
+                if self.same_second and self.same_second[0].epoch != e.epoch:
+                    self.same_second = []
+                self.same_second.append(e)
+                burst = bursts.open(e.source_ip)
+                if burst is not None and e.epoch <= burst.end + win:
+                    self._success(burst, e)
+
+    def finish(self) -> list[dict]:
+        win = self.win
+        out = []
+        for ip, cl in self.bursts.qualifying():
+            paths, successes = cl.info
+            won = [successes[p] for p in paths if p in successes]
+            ok = sum(n for n, _ in won)
+            first = min((e for _, e in won), key=lambda e: (e.epoch, e.line), default=None)
+            out.append(self.ctx.finding(
+                self.rule, category="Brute Force", domain=g.SECURITY, tier=g.CONFIRMED if ok else g.CONTAINED,
+                mitre=["T1110", "T1078"] if ok else ["T1110"], evs=cl, extra_evidence=[first] if ok else [],
+                total=cl.n + ok,
+                description=f"{cl.n} refused web login(s) from {ip} on {', '.join(sorted(paths))} "
+                            f"(peak {cl.peak} in {win}s)"
+                            + (f", followed by {ok} successful login(s)." if ok else ", no success seen."),
                 ips=[ip]))
-    return out
+        return out
 
 
 @detector(
     Param("threshold", "int", "5xx count", "5xx responses for one IP on one path inside the window.", 2, 1000000),
     Param("window_s", "int", "Window (s)", "Sliding window.", 1, WINDOW_MAX),
 )
-def http_5xx_burst(ctx: Context, rule, p: dict) -> list[dict]:
-    win, thr = p["window_s"], p["threshold"]
-    groups: dict[tuple, list[dict]] = defaultdict(list)
-    for e in ctx.web:
-        if e.status >= 500:
-            groups[(e.source_ip, e.url_path)].append(e)
-    out = []
-    for (ip, path), evs in groups.items():
-        for cl in clusters(evs, win):
-            peak = max_in_window(cl, win)
-            if peak >= thr:
-                out.append(ctx.finding(
-                    rule, category="Injection Probing", domain=g.SECURITY, tier=g.SUSPICIOUS,
-                    mitre=["T1190"], evs=cl,
-                    description=f"{len(cl)} HTTP 5xx on {path} for {ip} (peak {peak} in {win}s): the "
-                                f"endpoint is being probed; payloads in request bodies are not logged.",
-                    ips=[ip]))
-    return out
+class http_5xx_burst(RuleRun):
+    stream = "web"
+
+    def start(self) -> None:
+        self.bursts = Bursts(self.ctx.max_evidence, self.p["window_s"], self.p["threshold"])
+
+    def feed(self, events: list[WebEvent]) -> None:
+        add = self.bursts.add
+        for e in events:
+            if e.status >= 500:
+                add((e.source_ip, e.url_path), e)
+
+    def finish(self) -> list[dict]:
+        win = self.p["window_s"]
+        return [self.ctx.finding(
+            self.rule, category="Injection Probing", domain=g.SECURITY, tier=g.SUSPICIOUS,
+            mitre=["T1190"], evs=cl,
+            description=f"{cl.n} HTTP 5xx on {path} for {ip} (peak {cl.peak} in {win}s): the "
+                        f"endpoint is being probed; payloads in request bodies are not logged.",
+            ips=[ip]) for (ip, path), cl in self.bursts.qualifying()]
 
 
 @detector()
-def http_5xx_by_path(ctx: Context, rule, p: dict) -> list[dict]:
+class http_5xx_by_path(RuleRun):
     """One finding per path. Client IPs are listed but are not correlation entities, otherwise one buggy
     endpoint would merge every client that hit it into a single incident."""
-    fives: dict[str, list[dict]] = defaultdict(list)
-    for e in ctx.events:
-        if e.event_type == "http_request" and e.status >= 500:
-            fives[e.url_path].append(e)
-    out = []
-    for path, evs in fives.items():
-        clients = sorted({e.source_ip for e in evs})
-        out.append(ctx.finding(
-            rule, category="Server Error", domain=g.APPLICATION, tier=g.PARTIAL, mitre=[], evs=evs,
-            description=f"{len(evs)} HTTP {sorted({e.status for e in evs})} response(s) on {path} "
-                        f"from {len(clients)} client(s): {', '.join(clients[:5])}"
-                        + (" ..." if len(clients) > 5 else "") + "."))
-    return out
+
+    stream = "events"
+
+    def start(self) -> None:
+        self.groups: dict[str, object] = {}
+
+    def feed(self, events: list) -> None:
+        for e in events:
+            if e.event_type == "http_request" and e.status >= 500:
+                group = self.groups.get(e.url_path)
+                if group is None:
+                    group = self.groups[e.url_path] = self.ctx.group((set(), set()))
+                group.add(e)
+                group.info[0].add(e.source_ip)
+                group.info[1].add(e.status)
+
+    def finish(self) -> list[dict]:
+        out = []
+        for path, evs in self.groups.items():
+            clients, statuses = sorted(evs.info[0]), sorted(evs.info[1])
+            out.append(self.ctx.finding(
+                self.rule, category="Server Error", domain=g.APPLICATION, tier=g.PARTIAL, mitre=[], evs=evs,
+                description=f"{evs.n} HTTP {statuses} response(s) on {path} "
+                            f"from {len(clients)} client(s): {', '.join(clients[:5])}"
+                            + (" ..." if len(clients) > 5 else "") + "."))
+        return out

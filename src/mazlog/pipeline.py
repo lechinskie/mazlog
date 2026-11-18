@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 import uuid
 from typing import Any
@@ -28,11 +29,14 @@ AGENT_INFO = {
 }
 
 
-async def analyze(data: bytes | str, filename: str = "input.log", cfg: dict | None = None,
+async def analyze(data: bytes | str | os.PathLike, filename: str | None = None, cfg: dict | None = None,
                   observer: Observer | None = None, delay_ms: int = 0,
                   timeout: float = 600, extra_findings=None) -> dict[str, Any]:
     """Run one analysis.
 
+    data            the log: the path of a file (a pathlib.Path), or its content as bytes or str. A file is
+                    read piece by piece, so it may be larger than memory
+    filename        the name to report and to check the extension of; by default the name of the file
     observer        async/sync callable receiving every bus event (messages, agent states, report)
     delay_ms        artificial pause per message, for live visualisation
     extra_findings  callable(events) -> findings appended to the Signature agent's output, where events
@@ -40,7 +44,9 @@ async def analyze(data: bytes | str, filename: str = "input.log", cfg: dict | No
                     wrong findings to the Verifier
     """
     cfg = config_mod.validate(cfg or {})
-    text = validate_input(data, filename, cfg)
+    if filename is None:
+        filename = "input.log" if isinstance(data, (bytes, str)) else os.path.basename(data)
+    source = await asyncio.to_thread(validate_input, data, filename, cfg)
     run_id = uuid.uuid4().hex[:8]
     bus = Bus(run_id, observer, delay_ms)
     coordinator = Coordinator(bus, cfg)
@@ -50,14 +56,23 @@ async def analyze(data: bytes | str, filename: str = "input.log", cfg: dict | No
     t0 = time.perf_counter()
     await bus.emit({"type": "run_start", "run_id": run_id, "agents": AGENT_ORDER})
     tasks = [asyncio.create_task(a.run(), name=a.name) for a in agents]
+
+    async def dispatch() -> None:
+        try:
+            await coordinator.start(source, filename)
+        except Exception as e:  # e.g. the file became unreadable
+            if not coordinator.result.done():
+                coordinator.result.set_exception(e)
+
     try:
         await asyncio.sleep(0)  # let agents publish their initial state
-        await coordinator.start(text, filename)
+        tasks.append(asyncio.create_task(dispatch(), name="dispatch"))
         report = await asyncio.wait_for(coordinator.result, timeout)
     finally:
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        source.close()
     elapsed = time.perf_counter() - t0
     norm = report["run"]["stages"].get("normalizer", {})
     report["run"].update(run_id=run_id, elapsed_s=round(elapsed, 4), messages=len(bus.trace),
@@ -69,5 +84,6 @@ async def analyze(data: bytes | str, filename: str = "input.log", cfg: dict | No
     return report
 
 
-def analyze_sync(data: bytes | str, filename: str = "input.log", cfg: dict | None = None, **kw) -> dict[str, Any]:
+def analyze_sync(data: bytes | str | os.PathLike, filename: str | None = None, cfg: dict | None = None,
+                 **kw) -> dict[str, Any]:
     return asyncio.run(analyze(data, filename, cfg, **kw))

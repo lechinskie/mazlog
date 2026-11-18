@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import ipaddress
-from collections import defaultdict
+from collections import deque
 
 from .. import governance as g
-from .base import Context, Param, clusters, detector, max_in_window, message_template
+from ..events import Event
+from .base import Bursts, Param, RuleRun, detector, message_template
 
 WINDOW_MAX = 86400
+FAILURES = ("auth_failure", "sudo_auth_failure", "sudo_failure")
 
 
 @detector(
@@ -16,41 +18,57 @@ WINDOW_MAX = 86400
     Param("window_s", "int", "Window (s)", "Sliding window for counting failures; also the longest delay before a "
           "success counts as the attack succeeding.", 1, WINDOW_MAX),
 )
-def ssh_failure_burst(ctx: Context, rule, p: dict) -> list[dict]:
-    win, thr = p["window_s"], p["threshold"]
-    by_ip: dict[str, list[dict]] = defaultdict(list)
-    successes: dict[str, list[dict]] = defaultdict(list)
-    for e in ctx.timed:
-        if e.event_type == "auth_failure" and e.source_ip:
-            by_ip[e.source_ip].append(e)
-        elif e.event_type == "auth_success" and e.source_ip:
-            successes[e.source_ip].append(e)
-    out = []
-    for ip, fails in by_ip.items():
-        for cl in clusters(fails, win):
-            peak = max_in_window(cl, win)
-            if peak < thr:
-                continue
-            start, end = cl[0].epoch, cl[-1].epoch
-            ok = [x for x in successes.get(ip, []) if start <= x.epoch <= end + win]
-            users = {e.user for e in cl}
-            span = int(end - start)
-            if ok:
-                won = ok[0]
-                out.append(ctx.finding(
-                    rule, category="Brute Force", domain=g.SECURITY, tier=g.CONFIRMED,
-                    mitre=["T1110.001", "T1078"], evs=cl, extra_evidence=[won], total=len(cl) + 1,
-                    description=f"{len(cl)} failed SSH logins from {ip} in {span}s (peak {peak} in {win}s) "
+class ssh_failure_burst(RuleRun):
+    """A burst remembers its users and the first successful login of its IP that falls inside it or up to
+    one window after it: [users, login]."""
+
+    kinds = frozenset({"auth_failure", "auth_success"})
+
+    def start(self) -> None:
+        self.win = self.p["window_s"]
+        self.bursts = Bursts(self.ctx.max_evidence, self.win, self.p["threshold"])
+        self.same_second: list[Event] = []  # logins at the latest time seen: a burst may start there
+
+    def feed(self, events: list[Event]) -> None:
+        win, bursts = self.win, self.bursts
+        for e in events:
+            kind = e.event_type
+            if kind == "auth_failure":
+                if e.source_ip:
+                    burst = bursts.add(e.source_ip, e)
+                    if burst.info is None:
+                        burst.info = [set(), next((s for s in self.same_second if s.epoch == e.epoch
+                                                   and s.source_ip == e.source_ip), None)]
+                    burst.info[0].add(e.user)
+            elif kind == "auth_success" and e.source_ip:
+                if self.same_second and self.same_second[0].epoch != e.epoch:
+                    self.same_second = []
+                self.same_second.append(e)
+                burst = bursts.open(e.source_ip)
+                if burst is not None and burst.info[1] is None and e.epoch <= burst.end + win:
+                    burst.info[1] = e
+
+    def finish(self) -> list[dict]:
+        win = self.win
+        out = []
+        for ip, cl in self.bursts.qualifying():
+            users, won = cl.info
+            span = int(cl.end - cl.start)
+            if won:
+                out.append(self.ctx.finding(
+                    self.rule, category="Brute Force", domain=g.SECURITY, tier=g.CONFIRMED,
+                    mitre=["T1110.001", "T1078"], evs=cl, extra_evidence=[won], total=cl.n + 1,
+                    description=f"{cl.n} failed SSH logins from {ip} in {span}s (peak {cl.peak} in {win}s) "
                                 f"followed by a successful login as '{won.user}'.",
                     ips=[ip], users=users | {won.user}))
             else:
-                out.append(ctx.finding(
-                    rule, category="Brute Force", domain=g.SECURITY, tier=g.CONTAINED,
-                    mitre=["T1110.001"], evs=cl, total=len(cl),
-                    description=f"{len(cl)} failed SSH logins from {ip} in {span}s (peak {peak} in {win}s), "
+                out.append(self.ctx.finding(
+                    self.rule, category="Brute Force", domain=g.SECURITY, tier=g.CONTAINED,
+                    mitre=["T1110.001"], evs=cl, total=cl.n,
+                    description=f"{cl.n} failed SSH logins from {ip} in {span}s (peak {cl.peak} in {win}s), "
                                 f"no successful login: attack contained.",
                     ips=[ip], users=users))
-    return out
+        return out
 
 
 @detector(
@@ -59,38 +77,77 @@ def ssh_failure_burst(ctx: Context, rule, p: dict) -> list[dict]:
     Param("window_s", "int", "Window (s)", "Failures must happen within this time before the successful sudo.",
           1, WINDOW_MAX),
 )
-def sudo_after_failures(ctx: Context, rule, p: dict) -> list[dict]:
-    win, need = p["window_s"], p["min_failures"]
-    fail_types = {"auth_failure", "sudo_auth_failure", "sudo_failure"}
-    timed = ctx.timed
-    out = []
-    last_fired: dict[str, float] = {}
-    for e in timed:
-        if e.event_type != "sudo_success" or not e.user:
-            continue
-        u, t = e.user, e.epoch
-        if u in last_fired and t - last_fired[u] <= win:
-            continue
-        prior = [x for x in timed if x.user == u and x.event_type in fail_types and t - win <= x.epoch <= t]
-        n_auth = sum(1 for x in prior if x.event_type == "auth_failure")
-        n_pam = sum(1 for x in prior if x.event_type == "sudo_auth_failure")
-        n_sudo = sum((x.attempts or 1) for x in prior if x.event_type == "sudo_failure")
-        count = n_auth + max(n_pam, n_sudo)
-        if count < need:
-            continue
-        last_fired[u] = t
-        cmd = e.command
-        target = e.target_user
-        # evidence: the most recent failures plus the sudo line itself
-        cap = ctx.max_evidence
-        out.append(ctx.finding(
-            rule, category="Privilege Escalation", domain=g.SECURITY,
-            tier=g.CONFIRMED, mitre=["T1548.003"], evs=prior[-(cap - 1):] if cap > 1 else [],
-            extra_evidence=[e], total=len(prior) + 1,
-            description=f"User '{u}' ran sudo as '{target}' ({cmd}) after {count} failed "
-                        f"authentication(s) in the previous {win}s.",
-            ips={x.source_ip for x in prior}, users=[u]))
-    return out
+class sudo_after_failures(RuleRun):
+    """Keeps the failures of the last window. A sudo is judged once every event of its second has been
+    seen, because failures logged in the same second count."""
+
+    kinds = frozenset({"sudo_success", *FAILURES})
+
+    def start(self) -> None:
+        self.recent: deque[Event] = deque()  # failures of the last window, of every user
+        self.waiting: list[Event] = []  # sudo events of the second being read
+        self.last_fired: dict[str, float] = {}
+        self.findings: list[dict] = []
+
+    def feed(self, events: list[Event]) -> None:
+        win, recent, waiting = self.p["window_s"], self.recent, self.waiting
+        for e in events:
+            kind = e.event_type
+            if kind == "sudo_success":
+                if not e.user:
+                    continue
+            elif kind not in FAILURES:
+                continue
+            if waiting and waiting[0].epoch != e.epoch:
+                self._judge()
+            if kind == "sudo_success":
+                waiting.append(e)
+            else:
+                while recent and recent[0].epoch < e.epoch - win:
+                    recent.popleft()
+                recent.append(e)
+
+    def _judge(self) -> None:
+        win, need, cap = self.p["window_s"], self.p["min_failures"], self.ctx.max_evidence
+        for e in self.waiting:
+            u, t = e.user, e.epoch
+            if u in self.last_fired and t - self.last_fired[u] <= win:
+                continue
+            prior = [x for x in self.recent if x.user == u and t - win <= x.epoch <= t]
+            n_auth = sum(1 for x in prior if x.event_type == "auth_failure")
+            n_pam = sum(1 for x in prior if x.event_type == "sudo_auth_failure")
+            n_sudo = sum((x.attempts or 1) for x in prior if x.event_type == "sudo_failure")
+            count = n_auth + max(n_pam, n_sudo)
+            if count < need:
+                continue
+            self.last_fired[u] = t
+            # evidence: the most recent failures plus the sudo line itself
+            self.findings.append(dict(
+                category="Privilege Escalation", domain=g.SECURITY,
+                tier=g.CONFIRMED, mitre=["T1548.003"], evs=prior[-(cap - 1):] if cap > 1 else [],
+                extra_evidence=[e], total=len(prior) + 1,
+                description=f"User '{u}' ran sudo as '{e.target_user}' ({e.command}) after {count} failed "
+                            f"authentication(s) in the previous {win}s.",
+                ips={x.source_ip for x in prior}, users=[u]))
+        self.waiting.clear()
+
+    def finish(self) -> list[dict]:
+        self._judge()
+        return [self.ctx.finding(self.rule, **f) for f in self.findings]
+
+
+class _Session:
+    """A service account's su or sudo: its log lines and the sudo commands of the target user that follow."""
+
+    __slots__ = ("first", "target", "same", "follow", "commands", "targets")
+
+    def __init__(self, first: Event, follow):
+        self.first = first
+        self.target = first.target_user or "root"
+        self.same: list[Event] = []
+        self.follow = follow  # Group
+        self.commands: dict[str, None] = {}  # the first distinct commands, in order
+        self.targets: set[str] = set()
 
 
 @detector(
@@ -100,44 +157,100 @@ def sudo_after_failures(ctx: Context, rule, p: dict) -> list[dict]:
     Param("window_s", "int", "Follow-up window (s)", "Sudo by the target user within this time after the su is "
           "part of the same finding.", 1, 604800),
 )
-def service_account_session(ctx: Context, rule, p: dict) -> list[dict]:
-    accounts, uid_max, win = set(p["accounts"]), p["uid_max"], p["window_s"]
-    timed = ctx.timed
+class service_account_session(RuleRun):
+    kinds = frozenset({"sudo_success", "su_success"})
+    SAME_SWITCH_S = 5  # su lines of one switch (Debian logs two) are at most this far apart
+    COMMANDS_SHOWN = 4
 
-    def is_service(e: dict) -> bool:
-        uid = e.uid
-        return (e.user in accounts) or (uid is not None and 0 < uid <= uid_max)
+    def start(self) -> None:
+        self.accounts = set(self.p["accounts"])
+        self.sessions: list[_Session] = []
+        self.open: list[_Session] = []  # sessions that can still get lines
+        self.same_second: list[Event] = []  # sudo events at the latest time seen: a session may start there
 
-    starts = [e for e in timed if e.event_type in ("su_success", "sudo_success") and is_service(e)]
-    out = []
-    used: set[int] = set()
-    for e in starts:
-        if e.line in used:
-            continue
-        target = e.target_user or "root"
-        # the su lines of the same switch (Debian logs two) and the target's sudo commands afterwards
-        same = [x for x in starts if x.line not in used and x.target_user == target
-                and 0 <= x.epoch - e.epoch <= 5]
-        used |= {x.line for x in same}
-        actor = next((x.user for x in same if x.user), None) or f"uid={e.uid}"
-        follow = [x for x in timed if x.event_type == "sudo_success" and x.user == target
-                  and 0 <= x.epoch - e.epoch <= win] if e.event_type == "su_success" else []
-        how = "ran sudo as" if e.event_type == "sudo_success" else "switched (su) to"
-        desc = f"Service account '{actor}' {how} '{target}'"
-        if follow:
-            cmds = list(dict.fromkeys(x.command for x in follow))
-            desc += (f"; then '{target}' ran {len(follow)} sudo command(s) as "
-                     f"{sorted({x.target_user for x in follow})}: " + "; ".join(c[:60] for c in cmds[:4]))
-        out.append(ctx.finding(
-            rule, category="Privilege Escalation", domain=g.SECURITY, tier=g.CONFIRMED,
-            mitre=["T1078", "T1548.003"] if follow or e.event_type == "sudo_success" else ["T1078"],
-            evs=same + follow, description=desc + ".",
-            ips=[x.source_ip for x in same], users=[actor if not actor.startswith("uid=") else None, target]))
-    return out
+    def _is_service(self, e: Event) -> bool:
+        return (e.user in self.accounts) or (e.uid is not None and 0 < e.uid <= self.p["uid_max"])
+
+    def feed(self, events: list[Event]) -> None:
+        win = self.p["window_s"]
+        reach = max(win, self.SAME_SWITCH_S)
+        for e in events:
+            kind = e.event_type
+            if kind != "sudo_success" and kind != "su_success":
+                continue
+            t = e.epoch
+            if self.open and t - self.open[0].first.epoch > reach:
+                self.open = [s for s in self.open if t - s.first.epoch <= reach]
+            if kind == "sudo_success":
+                if self.same_second and self.same_second[0].epoch != t:
+                    self.same_second = []
+                self.same_second.append(e)
+                for s in self.open:
+                    if s.first.event_type == "su_success" and e.user == s.target and 0 <= t - s.first.epoch <= win:
+                        self._follow(s, e)
+            if not self._is_service(e):
+                continue
+            # a line of a switch already found belongs to it; otherwise it starts a new one
+            owner = next((s for s in self.open if e.target_user == s.target
+                          and 0 <= t - s.first.epoch <= self.SAME_SWITCH_S), None)
+            if owner is None:
+                owner = _Session(e, self.ctx.group())
+                self.sessions.append(owner)
+                self.open.append(owner)
+                if kind == "su_success":
+                    for x in self.same_second:
+                        if x.epoch == t and x.user == owner.target:
+                            self._follow(owner, x)
+                if e.target_user != owner.target:
+                    continue
+            owner.same.append(e)
+
+    def _follow(self, s: _Session, e: Event) -> None:
+        s.follow.add(e)
+        if len(s.commands) < self.COMMANDS_SHOWN:
+            s.commands.setdefault(e.command)
+        s.targets.add(e.target_user)
+
+    def finish(self) -> list[dict]:
+        out = []
+        for s in self.sessions:
+            e, target, follow = s.first, s.target, s.follow
+            actor = next((x.user for x in s.same if x.user), None) or f"uid={e.uid}"
+            how = "ran sudo as" if e.event_type == "sudo_success" else "switched (su) to"
+            desc = f"Service account '{actor}' {how} '{target}'"
+            if follow.n:
+                desc += (f"; then '{target}' ran {follow.n} sudo command(s) as "
+                         f"{sorted(s.targets)}: " + "; ".join(c[:60] for c in s.commands))
+            evs = self.ctx.group()
+            for x in s.same:
+                evs.add(x)
+            evs.extend(follow)
+            out.append(self.ctx.finding(
+                self.rule, category="Privilege Escalation", domain=g.SECURITY, tier=g.CONFIRMED,
+                mitre=["T1078", "T1548.003"] if follow.n or e.event_type == "sudo_success" else ["T1078"],
+                evs=evs, description=desc + ".",
+                ips=[x.source_ip for x in s.same], users=[actor if not actor.startswith("uid=") else None, target]))
+        return out
 
 
-def _logins(ctx: Context) -> list[dict]:
-    return [e for e in ctx.timed if e.event_type == "auth_success"]
+class _Logins(RuleRun):
+    """Successful logins that `suspicious` selects, grouped by user and source IP."""
+
+    kinds = frozenset({"auth_success"})
+
+    def start(self) -> None:
+        self.groups: dict[tuple, object] = {}
+
+    def suspicious(self, e: Event) -> bool:
+        raise NotImplementedError
+
+    def feed(self, events: list[Event]) -> None:
+        for e in events:
+            if e.event_type == "auth_success" and self.suspicious(e):
+                group = self.groups.get((e.user, e.source_ip))
+                if group is None:
+                    group = self.groups[(e.user, e.source_ip)] = self.ctx.group()
+                group.add(e)
 
 
 def _check_hours(p: dict) -> str | None:
@@ -150,51 +263,74 @@ def _check_hours(p: dict) -> str | None:
     Param("weekdays", "list[int]", "Business days", "0 = Monday ... 6 = Sunday.", 0, 6),
     check=_check_hours,
 )
-def login_outside_hours(ctx: Context, rule, p: dict) -> list[dict]:
-    groups: dict[tuple, list[dict]] = defaultdict(list)
-    for e in _logins(ctx):
-        if e.weekday not in p["weekdays"] or not (p["start"] <= e.local_time < p["end"]):
-            groups[(e.user, e.source_ip)].append(e)
-    return [ctx.finding(
-        rule, category="Out-of-hours Access", domain=g.SECURITY, tier=g.SUSPICIOUS,
-        mitre=["T1078"], evs=evs,
-        description=f"{len(evs)} successful login(s) as '{u}' from {ip} outside business hours "
-                    f"({p['start']}-{p['end']}, days {p['weekdays']}).",
-        ips=[ip], users=[u]) for (u, ip), evs in groups.items()]
+class login_outside_hours(_Logins):
+    def suspicious(self, e: Event) -> bool:
+        p = self.p
+        return e.weekday not in p["weekdays"] or not (p["start"] <= e.local_time < p["end"])
+
+    def finish(self) -> list[dict]:
+        p = self.p
+        return [self.ctx.finding(
+            self.rule, category="Out-of-hours Access", domain=g.SECURITY, tier=g.SUSPICIOUS,
+            mitre=["T1078"], evs=evs,
+            description=f"{evs.n} successful login(s) as '{u}' from {ip} outside business hours "
+                        f"({p['start']}-{p['end']}, days {p['weekdays']}).",
+            ips=[ip], users=[u]) for (u, ip), evs in self.groups.items()]
 
 
 @detector(
     Param("allowlist", "list[cidr]", "Known IPs / CIDRs", "e.g. 10.0.0.0/8, 192.168.1.10. The rule is inactive "
           "while the list is empty."),
 )
-def login_outside_allowlist(ctx: Context, rule, p: dict) -> list[dict]:
-    if not p["allowlist"]:
-        return []
-    nets = [ipaddress.ip_network(n, strict=False) for n in p["allowlist"]]
-    groups: dict[tuple, list[dict]] = defaultdict(list)
-    for e in _logins(ctx):
-        try:
-            addr = ipaddress.ip_address(e.source_ip)
-        except ValueError:
-            continue
-        if not any(addr in n for n in nets):
-            groups[(e.user, e.source_ip)].append(e)
-    return [ctx.finding(
-        rule, category="Unknown Source", domain=g.SECURITY, tier=g.SUSPICIOUS,
-        mitre=["T1078"], evs=evs,
-        description=f"{len(evs)} successful login(s) as '{u}' from {ip}, which is not in the allowlist.",
-        ips=[ip], users=[u]) for (u, ip), evs in groups.items()]
+class login_outside_allowlist(_Logins):
+    def start(self) -> None:
+        super().start()
+        self.nets = [ipaddress.ip_network(n, strict=False) for n in self.p["allowlist"]]
+        self.unknown: dict[str | None, bool] = {}
+
+    def suspicious(self, e: Event) -> bool:
+        if not self.nets:
+            return False
+        unknown = self.unknown.get(e.source_ip)
+        if unknown is None:
+            try:
+                addr = ipaddress.ip_address(e.source_ip)
+                unknown = not any(addr in n for n in self.nets)
+            except ValueError:
+                unknown = False
+            self.unknown[e.source_ip] = unknown
+        return unknown
+
+    def finish(self) -> list[dict]:
+        return [self.ctx.finding(
+            self.rule, category="Unknown Source", domain=g.SECURITY, tier=g.SUSPICIOUS,
+            mitre=["T1078"], evs=evs,
+            description=f"{evs.n} successful login(s) as '{u}' from {ip}, which is not in the allowlist.",
+            ips=[ip], users=[u]) for (u, ip), evs in self.groups.items()]
 
 
 @detector()
-def crash_event(ctx: Context, rule, p: dict) -> list[dict]:
+class crash_event(RuleRun):
     """Segfaults, kernel panics and OOM kills, as classified by the parser."""
-    crashes: dict[str, list[dict]] = defaultdict(list)
-    for e in ctx.events:
-        if e.event_type == "crash":
-            crashes[message_template(e.message)].append(e)
-    return [ctx.finding(
-        rule, category="Crash", domain=g.APPLICATION, tier=g.EXPLICIT, mitre=[],
-        severity="CRITICAL", evs=evs,
-        description=f"{len(evs)} process crash(es): {evs[0].message[:140]}",
-        ips=[e.source_ip for e in evs]) for evs in crashes.values()]
+
+    stream = "events"
+
+    def start(self) -> None:
+        self.groups: dict[str, object] = {}
+
+    def feed(self, events: list[Event]) -> None:
+        for e in events:
+            if e.event_type == "crash":
+                template = message_template(e.message)
+                group = self.groups.get(template)
+                if group is None:
+                    group = self.groups[template] = self.ctx.group((e.message, set()))
+                group.add(e)
+                group.info[1].add(e.source_ip)
+
+    def finish(self) -> list[dict]:
+        return [self.ctx.finding(
+            self.rule, category="Crash", domain=g.APPLICATION, tier=g.EXPLICIT, mitre=[],
+            severity="CRITICAL", evs=evs,
+            description=f"{evs.n} process crash(es): {evs.info[0][:140]}",
+            ips=evs.info[1]) for evs in self.groups.values()]

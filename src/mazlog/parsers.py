@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import unquote_plus
 
 from .events import AppEvent, Event, SyslogEvent, WebEvent
+from .profile import Profile, ProfileSpec
 
 SEVERITIES = ("DEBUG", "INFO", "WARN", "ERROR", "CRITICAL")
 _LEVEL_MAP = {
@@ -60,19 +61,19 @@ STACK_FRAME = re.compile(
     r"^(?:\s+at\s|\s+File \"|Traceback \(most recent call last\)|Caused by:|\s+\.\.\. \d+ more"
     r"|[\w.$]+(?:Exception|Error)(?::|$)|\s{2,}\S)"
 )
-IP_IN_TEXT = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+IP_IN_TEXT = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
 USER_IN_TEXT = re.compile(r"\buser(?:name)?[=: ]+['\"]?(?P<user>[\w.@-]+)", re.I)
 
 _MONTHS = {m: i for i, m in enumerate(
     ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1)}
-_WEB_TIME = re.compile(r"(\d\d)/([A-Z][a-z]{2})/(\d{4}):(\d\d):(\d\d):(\d\d) ([+-])(\d\d)([0-5]\d)", re.ASCII)
-_SEGFAULT_WORDS = ("segfault at", "general protection fault", "kernel panic", "out of memory: kill")
+_WEB_DAY = re.compile(r"(\d\d)/([A-Z][a-z]{2})/(\d{4}): ([+-])(\d\d)([0-5]\d)", re.ASCII)  # date and zone
 _CACHE_MAX = 50_000
 
-# Per-process caches. Consecutive lines share their second, clients, user agents and paths, so most lines
-# reuse an earlier result; each cache is emptied when it reaches _CACHE_MAX entries.
+# Per-process caches. Consecutive lines share their day, second, clients, user agents and paths, so most
+# lines reuse an earlier result; a cache that can grow is emptied when it reaches _CACHE_MAX entries.
 _web_times: dict[str, tuple | None] = {}
-_syslog_times: dict[tuple, tuple | None] = {}
+_web_days: dict[str, tuple | None] = {}
+_syslog_days: dict[tuple, tuple | None] = {}
 _iso_times: dict[str, tuple | None] = {}
 _paths: dict[str, tuple[str, str, str]] = {}
 _strings: dict[str, str] = {}
@@ -81,7 +82,7 @@ _strings: dict[str, str] = {}
 def _stamp(dt: datetime) -> tuple[str, float, str, int]:
     """(timestamp, epoch, local_time, weekday) of a parsed time."""
     aware = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-    return dt.isoformat(), aware.timestamp(), dt.strftime("%H:%M"), dt.weekday()
+    return dt.isoformat(), aware.timestamp(), f"{dt.hour:02d}:{dt.minute:02d}", dt.weekday()
 
 
 def _parse_iso(s: str) -> datetime | None:
@@ -104,47 +105,76 @@ def _iso_time(ts: str) -> tuple | None:
     return stamp
 
 
+def _clock(time: str) -> int:
+    """Seconds since midnight of "HH:MM:SS", or -1 if it is not a time of day."""
+    if len(time) == 8 and time.isascii() and time[2] == ":" == time[5] and time[0:2].isdigit() \
+            and time[3:5].isdigit() and time[6:8].isdigit():
+        h, m, sec = int(time[0:2]), int(time[3:5]), int(time[6:8])
+        if h < 24 and m < 60 and sec < 60:
+            return h * 3600 + m * 60 + sec
+    return -1
+
+
 def _web_time(ts: str) -> tuple | None:
     """Stamp of an Apache time such as 17/Nov/2026:14:02:00 +0000.
 
-    The usual fixed-width form is read by position; anything else goes through strptime, which decides
-    what is valid.
+    The usual fixed-width form is read by position: the date and the zone once per day, the time of day by
+    arithmetic. Anything else goes through strptime, which decides what is valid.
     """
     stamp = _web_times.get(ts, 0)
     if stamp == 0:
-        dt = None
-        m = _WEB_TIME.fullmatch(ts)
-        if m:
-            day, mon, year, hh, mm, ss, sign, tzh, tzm = m.groups()
+        stamp = None
+        clock = _clock(ts[12:20]) if len(ts) == 26 else -1
+        day_key = ts[:12] + ts[20:]
+        day = _web_days.get(day_key, 0) if clock >= 0 else None
+        if day == 0:
+            day = None
+            m = _WEB_DAY.fullmatch(day_key)
+            if m:
+                d, mon, year, sign, tzh, tzm = m.groups()
+                try:
+                    offset = timedelta(hours=int(tzh), minutes=int(tzm))
+                    midnight = datetime(int(year), _MONTHS[mon], int(d),
+                                        tzinfo=timezone(-offset if sign == "-" else offset))
+                    iso = midnight.isoformat()
+                    day = (iso[:11], iso[19:], midnight.timestamp(), midnight.weekday())
+                except (KeyError, ValueError):
+                    pass
+            _web_days[day_key] = day
+        if day is not None:
+            time = ts[12:20]
+            stamp = (day[0] + time + day[1], day[2] + clock, time[:5], day[3])
+        else:
             try:
-                offset = timedelta(hours=int(tzh), minutes=int(tzm))
-                dt = datetime(int(year), _MONTHS[mon], int(day), int(hh), int(mm), int(ss),
-                              tzinfo=timezone(-offset if sign == "-" else offset))
-            except (KeyError, ValueError):
-                dt = None
-        if dt is None:
-            try:
-                dt = datetime.strptime(ts, "%d/%b/%Y:%H:%M:%S %z")
+                stamp = _stamp(datetime.strptime(ts, "%d/%b/%Y:%H:%M:%S %z"))
             except ValueError:
-                dt = None
+                pass
         if len(_web_times) >= _CACHE_MAX:
             _web_times.clear()
-        stamp = _web_times[ts] = _stamp(dt) if dt else None
+            _web_days.clear()
+        _web_times[ts] = stamp
     return stamp
 
 
 def _syslog_time(year: int, mon: str, day: str, time: str) -> tuple | None:
-    key = (year, mon, day, time)
-    stamp = _syslog_times.get(key, 0)
-    if stamp == 0:
+    """Stamp of a classic syslog time such as "Nov 17 02:10:05" (the regex guarantees the digits)."""
+    key = (year, mon, day)
+    midnight = _syslog_days.get(key, 0)
+    if midnight == 0:
         try:
-            stamp = _stamp(datetime(year, _MONTHS[mon], int(day), *map(int, time.split(":"))))
+            dt = datetime(year, _MONTHS[mon], int(day))
+            midnight = (dt.isoformat()[:11], dt.replace(tzinfo=timezone.utc).timestamp(), dt.weekday())
         except (KeyError, ValueError):
-            stamp = None
-        if len(_syslog_times) >= _CACHE_MAX:
-            _syslog_times.clear()
-        _syslog_times[key] = stamp
-    return stamp
+            midnight = None
+        _syslog_days[key] = midnight
+    if midnight is None:
+        return None
+    h, m, sec = int(time[0:2]), int(time[3:5]), int(time[6:8])
+    if h > 23 or m > 59 or sec > 59:
+        return None
+    if not time.isascii():
+        return _stamp(datetime(year, _MONTHS[mon], int(day), h, m, sec))
+    return midnight[0] + time, midnight[1] + (h * 3600 + m * 60 + sec), time[:5], midnight[2]
 
 
 def _shared(s: str) -> str:
@@ -199,22 +229,24 @@ def detect_file_type(lines: list[str], sample: int = 200) -> str:
 def _is_crash(msg: str) -> bool:
     if msg.isascii():
         low = msg.lower()
-        return any(w in low for w in _SEGFAULT_WORDS)
+        return ("segfault at" in low or "general protection fault" in low or "kernel panic" in low
+                or "out of memory: kill" in low)
     return SEGFAULT.search(msg) is not None
 
 
 def parse_syslog(line_no: int, raw: str, year: int) -> SyslogEvent | None:
     m = SYSLOG_CLASSIC.match(raw)
     if m:
-        stamp = _syslog_time(year, m["mon"], m["day"], m["time"])
+        mon, day, time, _host, proc, _pid, msg = m.groups()
+        stamp = _syslog_time(year, mon, day, time)
     else:
         m = SYSLOG_ISO.match(raw)
         if not m:
             return None
-        stamp = _iso_time(m["ts"])
+        ts, _host, proc, _pid, msg = m.groups()
+        stamp = _iso_time(ts)
     if stamp is None:
         return None
-    proc, msg = m["proc"], m["msg"]
     event_type, severity, ip, user = "other", "INFO", None, None
     target = command = attempts = uid = None
     # Each regex needs the literal text tested before it, so most lines skip most of the regexes.
@@ -356,3 +388,144 @@ def parse_line(line_no: int, raw: str, year: int, prev: Event | None, log_type: 
     if ev is None and prev is not None and prev.log_type == "app" and STACK_FRAME.match(raw):
         ev = _stack_frame(line_no, raw, prev)
     return ev
+
+
+class Block(NamedTuple):
+    """One parsed block of lines. A block is parsed without the blocks before it; `leading` and `orphans`
+    are what `Stitcher` needs to make the result the same as parsing the lines in one sequence."""
+
+    events: list[Event]  # every event, or only the `leading` first ones when the events are not wanted
+    count: int  # events
+    empty: int
+    unparsed: int
+    debug_dropped: int
+    first: tuple | None  # earliest and latest (epoch, timestamp) written in the block
+    last: tuple | None
+    leading: int  # events before the first time in the block: they have no time yet
+    orphans: list[tuple[int, str]]  # stack-trace-like lines before the first parsed line
+    prev: Event | None  # last parsed event, kept or not
+    last_epoch: float | None
+    min_epoch: float | None  # over the events that have a time
+    max_epoch: float | None
+    disorder: float  # largest step back in time inside the block
+    profile: Profile | None
+
+
+def parse_block(start: int, lines: list[str], year: int, log_type: str, drop_debug: bool,
+                spec: ProfileSpec | None, keep_events: bool) -> Block:
+    """Parse the lines of a block; `start` is the number of its first line."""
+    out: list[Event] = []
+    orphans: list[tuple[int, str]] = []
+    empty = unparsed = dropped = leading = 0
+    prev = first = last = last_epoch = None
+    line_no = start - 1
+    for raw in lines:
+        line_no += 1
+        if not raw.strip():
+            empty += 1
+            continue
+        ev = parse_line(line_no, raw, year, prev, log_type)
+        if ev is None:
+            unparsed += 1
+            if prev is None and STACK_FRAME.match(raw):
+                orphans.append((line_no, raw))
+            continue
+        if ev.timestamp is not None:
+            stamp = (ev.epoch, ev.timestamp)
+            if first is None:
+                first = last = stamp
+            elif stamp < first:
+                first = stamp
+            elif stamp > last:
+                last = stamp
+        if ev.epoch is None:
+            if last_epoch is not None:
+                ev = ev._replace(epoch=last_epoch)
+        else:
+            last_epoch = ev.epoch
+        prev = ev
+        if drop_debug and type(ev) is not WebEvent and ev.severity == "DEBUG":
+            dropped += 1
+            continue
+        if last_epoch is None:
+            leading += 1
+        out.append(ev)
+    lo = hi = None
+    disorder = 0.0
+    for i in range(leading, len(out)):
+        t = out[i].epoch
+        if hi is None:
+            lo = hi = t
+        elif t >= hi:
+            hi = t
+        else:
+            disorder = max(disorder, hi - t)
+            if t < lo:
+                lo = t
+    profile = Profile(spec).add(out) if spec is not None else None
+    return Block(out if keep_events else out[:leading], len(out), empty, unparsed, dropped, first, last, leading,
+                 orphans, prev, last_epoch, lo, hi, disorder, profile)
+
+
+class Stitcher:
+    """Joins blocks parsed on their own into the sequence a single pass over the lines gives.
+
+    Two things cross a block boundary: a stack trace continues the last application event of the previous
+    block, and an event without a time takes the time of the event before it.
+    """
+
+    def __init__(self, drop_debug: bool):
+        self.drop_debug = drop_debug
+        self.prev: Event | None = None
+        self.last_epoch: float | None = None
+        self.high: float | None = None  # latest time so far
+        self.disorder = 0.0
+        self.counts = {"events": 0, "empty": 0, "debug_dropped": 0, "unparsed": 0}
+        self.first: tuple | None = None
+        self.last: tuple | None = None
+
+    def add(self, block: Block) -> tuple[list[Event], list[Event]]:
+        """Account for the next block. Returns (the events it adds at its start, its events as given)."""
+        frames: list[Event] = []
+        counts = self.counts
+        prev, last_epoch = self.prev, self.last_epoch
+        if block.orphans and prev is not None and prev.log_type == "app":
+            for line_no, raw in block.orphans:
+                prev = ev = _stack_frame(line_no, raw, prev)
+                if ev.epoch is not None:
+                    last_epoch = ev.epoch
+                counts["unparsed"] -= 1
+                if self.drop_debug and ev.severity == "DEBUG":
+                    counts["debug_dropped"] += 1
+                else:
+                    counts["events"] += 1
+                    frames.append(ev)
+        events = block.events
+        fixed = events[:block.leading]
+        if fixed and last_epoch is not None:
+            fixed = [e._replace(epoch=last_epoch) for e in fixed]
+            events = fixed + events[block.leading:]
+        late = [e.epoch for e in frames + fixed if e.epoch is not None]
+        if block.min_epoch is not None:
+            late.append(block.min_epoch)
+        if late and self.high is not None:
+            self.disorder = max(self.disorder, self.high - min(late))
+        self.disorder = max(self.disorder, block.disorder)
+        for t in late + ([block.max_epoch] if block.max_epoch is not None else []):
+            if self.high is None or t > self.high:
+                self.high = t
+        counts["events"] += block.count
+        counts["empty"] += block.empty
+        counts["unparsed"] += block.unparsed
+        counts["debug_dropped"] += block.debug_dropped
+        for stamp in (block.first, block.last):
+            if stamp is not None:
+                self.first = min(self.first or stamp, stamp)
+                self.last = max(self.last or stamp, stamp)
+        if block.prev is not None:
+            prev = block.prev
+            if prev.epoch is None and last_epoch is not None:
+                prev = prev._replace(epoch=last_epoch)
+        self.prev = prev
+        self.last_epoch = block.last_epoch if block.last_epoch is not None else last_epoch
+        return frames, events

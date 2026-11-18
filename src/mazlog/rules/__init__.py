@@ -9,12 +9,16 @@ from __future__ import annotations
 
 import re
 import tomllib
+from bisect import bisect_right
 from dataclasses import dataclass
 from functools import cache
+from operator import attrgetter
 from pathlib import Path
 from typing import Any
 
 from ..detectors import DETECTORS, Context
+from ..events import Event, WebEvent
+from ..profile import Profile, ProfileSpec
 
 RULES_DIR = Path(__file__).parent
 LOGSOURCES = ("syslog", "web", "app", "any")  # the parser's log types, or "any"
@@ -24,6 +28,8 @@ _ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
 _TAG_RE = re.compile(r"^attack\.[a-z0-9_.]+$")
 _STRINGS = ("id", "title", "status", "description", "level", "logsource")
 _STRING_LISTS = ("tags", "references", "falsepositives")
+_TIME_ORDER = attrgetter("epoch", "line")
+_EPOCH = attrgetter("epoch")
 
 
 class RuleError(ValueError):
@@ -125,12 +131,70 @@ def builtin_rules() -> dict[str, Rule]:
     return load_rules()
 
 
-def run_rules(agent: str, events: list[dict], cfg: dict, rules: dict[str, Rule]) -> list[dict]:
-    """Findings of every enabled rule run by `agent`, in evaluation order."""
-    ctx = Context(events, cfg, agent)
-    out: list[dict] = []
+def _enabled(agent: str | None, cfg: dict, rules: dict[str, Rule]) -> list[tuple[Rule, type, dict]]:
+    """(rule, detector, parameters) of every rule that runs, in evaluation order."""
+    out = []
     for rule in rules.values():
         det, params = DETECTORS[rule.detector], cfg["rules"][rule.id]
-        if det.agent == agent and params["enabled"]:
-            out += det.run(ctx, rule, params)
+        if params["enabled"] and (cfg["anomaly"]["enabled"] or det.agent != "anomaly") and agent in (None, det.agent):
+            out.append((rule, det, params))
     return out
+
+
+def profile_spec(cfg: dict, rules: dict[str, Rule]) -> ProfileSpec:
+    """What the rules that will run need to know about the whole log."""
+    return ProfileSpec.combine([det.needs(params, cfg) for _, det, params in _enabled(None, cfg, rules)])
+
+
+class RuleSet:
+    """The rules one agent runs during an analysis. Events go in block by block, findings come out at the end.
+
+    The events arrive in line order. Rules that work in time order get them sorted by (time, line): events
+    wait in a buffer until no earlier one can follow, which the profile's `disorder_s` tells.
+    """
+
+    def __init__(self, agent: str, cfg: dict, rules: dict[str, Rule], profile: Profile):
+        ctx = Context(cfg, agent, profile)
+        self.runs = [det(ctx, rule, params) for rule, det, params in _enabled(agent, cfg, rules)]
+        self.by_line = [r for r in self.runs if r.stream == "events"]
+        self.by_time = [r for r in self.runs if r.stream == "timed"]
+        self.web = [r for r in self.runs if r.stream == "web"]
+        self.kinds = frozenset().union(*(r.kinds for r in self.by_time), ["http_request"] if self.web else [])
+        self.slack = profile.disorder_s + 1 if profile.disorder_s else 0
+        self.waiting: list[Event] = []
+        self.high, self.low = float("-inf"), float("inf")  # latest time seen, earliest time waiting
+
+    def feed(self, events: list[Event]) -> None:
+        for run in self.by_line:
+            run.feed(events)
+        if not (self.by_time or self.web):
+            return
+        timed = [e for e in events if e.event_type in self.kinds and e.epoch is not None]
+        if self.slack and timed:
+            self.high = max(self.high, max(e.epoch for e in timed))
+            self.low = min(self.low, min(e.epoch for e in timed))
+            self.waiting += timed
+            if self.low > self.high - self.slack:
+                return
+            self.waiting.sort(key=_TIME_ORDER)
+            ready = bisect_right(self.waiting, self.high - self.slack, key=_EPOCH)
+            timed, self.waiting = self.waiting[:ready], self.waiting[ready:]
+            self.low = self.waiting[0].epoch if self.waiting else float("inf")
+        self._feed_in_time_order(timed)
+
+    def _feed_in_time_order(self, timed: list[Event]) -> None:
+        if not timed:
+            return
+        for run in self.by_time:
+            run.feed(timed)
+        if self.web:
+            requests = [e for e in timed if type(e) is WebEvent]
+            if requests:
+                for run in self.web:
+                    run.feed(requests)
+
+    def finish(self) -> list[dict]:
+        """Findings of every rule, in evaluation order."""
+        self._feed_in_time_order(sorted(self.waiting, key=_TIME_ORDER))
+        self.waiting = []
+        return [f for run in self.runs for f in run.finish()]

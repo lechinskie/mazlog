@@ -19,11 +19,12 @@ class Agent:
     """An autonomous agent: owns a mailbox, reacts to messages, talks only through the bus."""
 
     name = "agent"
+    inbox_size = 0  # messages the mailbox holds before senders wait; 0 = no limit
 
     def __init__(self, bus: Bus, cfg: dict):
         self.bus = bus
         self.cfg = cfg
-        self.inbox = bus.register(self.name)
+        self.inbox = bus.register(self.name, self.inbox_size)
         self.state = "idle"
         self.stats: dict[str, Any] = {"received": 0, "sent": 0}
 

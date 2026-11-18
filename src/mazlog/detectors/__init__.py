@@ -1,11 +1,12 @@
 """Builtin detectors: the Python logic that rules select with `detection.detector`.
 
 Rule logic stays in code because most of it is stateful or statistical (sliding windows, sequences,
-baselines); the rule files carry the metadata and the parameters.
+baselines); the rule files carry the metadata and the parameters. A detector is a class; one instance
+holds the state of one rule during one analysis (see base.RuleRun).
 """
 
 from . import anomaly, app, syslog, web
-from .base import Context, Detector, Param
+from .base import Context, Detector, Param, RuleRun
 
 # Rules are evaluated in this order, which also numbers the findings of a run.
 DETECTORS: dict[str, Detector] = {d.name: d for d in (
@@ -16,4 +17,4 @@ DETECTORS: dict[str, Detector] = {d.name: d for d in (
     anomaly.rate_zscore, anomaly.source_zscore,
 )}
 
-__all__ = ["DETECTORS", "Context", "Detector", "Param"]
+__all__ = ["DETECTORS", "Context", "Detector", "Param", "RuleRun"]

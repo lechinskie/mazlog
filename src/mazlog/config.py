@@ -45,9 +45,12 @@ SETTINGS: list[Field] = [
     Field("coordinator.chunk_size", 200, "int", "Block size (lines)",
           "Lines per block sent from the Coordinator to the Normalizer.", 10, 1_000_000),
     Field("coordinator.max_chunks", 100, "int", "Max blocks per run",
-          "For large files the block size grows so that a run has at most this many blocks.", 1, 100000),
+          "For large files the block size grows so that a run has at most this many blocks. A block never "
+          "exceeds 50000 lines unless the block size is set higher, so very large files have more blocks.",
+          1, 100000),
     Field("coordinator.max_file_mb", 500.0, "float", "Max file size (MB)",
-          "Larger files are refused. An analysis needs about 15 times the file size in memory.", 0.01, 8192),
+          "Larger files are refused. Files are read in blocks, so the limit may exceed the memory of the "
+          "machine.", 0.01, 1048576),
     Field("coordinator.allowed_extensions", [".log", ".txt", ".json", ".csv"], "list[str]", "Accepted extensions",
           "An empty list accepts any extension. Files without an extension (ssl_access_log, secure) or with "
           "only a rotation number (access_log.1) are always accepted."),

@@ -4,10 +4,10 @@ A Message carries the FIPA ACL message parameters mazlog uses (FIPA SC00061G): p
 receiver, content, language, ontology, protocol, conversation-id, reply-with and in-reply-to. Names with a
 hyphen are written with an underscore. One analysis is one conversation.
 
-Performatives used: REQUEST, INFORM, FAILURE. The Coordinator's REQUESTs to the Normalizer (the blocks,
-then "end") follow the FIPA Request interaction protocol: each carries reply_with; the Normalizer's closing
-INFORM names the last one in in_reply_to, and a FAILURE names the request that failed. The other messages
-are plain INFORMs outside a protocol.
+Performatives used: REQUEST, INFORM, FAILURE. The Coordinator's REQUESTs to the Normalizer (the blocks of
+each round, then "end") follow the FIPA Request interaction protocol: each carries reply_with; the
+Normalizer's INFORM that closes a round names its "end" request in in_reply_to, and a FAILURE names the
+request that failed. The other messages are plain INFORMs outside a protocol.
 Every message is observable, so a UI can draw the conversation live.
 """
 
@@ -70,16 +70,22 @@ def _summarize(v: Any, depth: int = 0) -> Any:
         return {k: _summarize(x, depth + 1) for k, x in v.items()}
     if isinstance(v, list):
         return f"[{len(v)} items]" if len(v) > 3 or depth >= 1 else [_summarize(x, depth + 1) for x in v]
-    if isinstance(v, str) and len(v) > 160:
-        return v[:157] + "..."
-    return v
+    if isinstance(v, str):
+        return v[:157] + "..." if len(v) > 160 else v
+    if v is None or isinstance(v, (bool, int, float)):
+        return v
+    return f"[{len(v)} items]" if hasattr(v, "__len__") else type(v).__name__
 
 
 Observer = Callable[[dict[str, Any]], Awaitable[None] | None]
 
 
 class Bus:
-    """Point-to-point mailboxes, one asyncio.Queue per agent."""
+    """Point-to-point mailboxes, one asyncio.Queue per agent.
+
+    A mailbox may be bounded: sending to a full one waits, so an agent that produces faster than the next
+    one consumes is slowed down instead of filling memory.
+    """
 
     def __init__(self, conversation_id: str, observer: Observer | None = None, delay_ms: int = 0):
         self.conversation_id = conversation_id
@@ -88,8 +94,8 @@ class Bus:
         self.delay = max(0, delay_ms) / 1000.0
         self.trace: list[dict[str, Any]] = []
 
-    def register(self, name: str) -> asyncio.Queue[Message]:
-        q: asyncio.Queue[Message] = asyncio.Queue()
+    def register(self, name: str, maxsize: int = 0) -> asyncio.Queue[Message]:
+        q: asyncio.Queue[Message] = asyncio.Queue(maxsize)
         self.mailboxes[name] = q
         return q
 

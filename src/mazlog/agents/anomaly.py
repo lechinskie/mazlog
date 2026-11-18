@@ -6,27 +6,32 @@ import asyncio
 
 from .. import config
 from ..bus import INFORM, Message
-from ..rules import run_rules
+from ..rules import RuleSet
 from .base import ANOMALY, VERIFIER, Agent
 
 
 class AnomalyDetector(Agent):
     name = ANOMALY
+    inbox_size = 2
 
     def __init__(self, bus, cfg):
         super().__init__(bus, cfg)
-        self.events: list[dict] = []
+        self.rules: RuleSet | None = None
+        self.seen = 0
 
     async def handle(self, msg: Message) -> None:
         c = msg.content
-        if c["type"] == "events":
-            self.events.extend(e for e in c["events"] if e.epoch is not None)
-            await self.set_state("working", f"{len(self.events)} events in windows")
+        if c["type"] == "profile":
+            self.rules = RuleSet(self.name, self.cfg, config.RULES, c["profile"])
+        elif c["type"] == "events":
+            events = c["events"]
+            if c["untimed"]:
+                events = [e for e in events if e.epoch is not None]
+            self.seen += len(events)
+            await self.set_state("working", f"{self.seen} events in windows")
+            self.rules.feed(events)
         elif c["type"] == "end":
-            await self.set_state("working", f"z-scores over {len(self.events)} events")
-            findings = []
-            if self.cfg["anomaly"]["enabled"]:
-                findings = await asyncio.to_thread(run_rules, self.name, self.events, self.cfg, config.RULES)
+            findings = self.rules.finish()
             if findings:
                 await self.send(VERIFIER, INFORM, {"type": "findings", "findings": findings})
             await self.send(VERIFIER, INFORM, {"type": "detector_done", "agent": self.name, "count": len(findings)})
