@@ -85,14 +85,14 @@ def cmd_analyze(args) -> int:
         "ecs": lambda: "".join(json.dumps(doc) + "\n" for doc in to_ecs(rep, config_mod.RULES)),
         "navigator": lambda: json.dumps(to_navigator(rep), indent=2) + "\n",
     }
-    targets = {name: getattr(args, name) for name in outputs if getattr(args, name)}
+    targets = {fmt: getattr(args, fmt) for fmt in outputs if getattr(args, fmt)}
     if not args.quiet and "-" not in targets.values():
         print(to_text(rep, args.all), end="")
-    for name, target in targets.items():
+    for fmt, target in targets.items():
         if target == "-":
-            sys.stdout.write(outputs[name]())
+            sys.stdout.write(outputs[fmt]())
         else:
-            Path(target).write_text(outputs[name]())
+            Path(target).write_text(outputs[fmt]())
     return 1 if args.fail_on_incident and rep["summary"]["incidents_detected"] else 0
 
 

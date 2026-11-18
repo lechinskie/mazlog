@@ -1,7 +1,8 @@
 # mazlog
 
 A multi-agent security log analyzer. Give it a log file. It reports what happened, which IPs and
-accounts were involved and how sure it is. Every claim in the report quotes the log lines it is based on.
+accounts were involved and how sure it is. Every finding in the JSON report quotes the log lines it is
+based on.
 
 It supports these log types:
 
@@ -37,35 +38,33 @@ access.log: 1 incident(s) detected, 5 not detected (--all lists them)
 
 INC-001  HIGH  2026-11-17T14:02:00+00:00 .. 2026-11-17T14:25:46+00:00  192.0.2.77
   web_login_brute_force: 6 refused web login(s) from 192.0.2.77 on /api/auth/login (peak 6 in 60s), followed by 1 successful login(s).
-    lines 29, 32-35, 37-38
-    29: 192.0.2.77 - - [17/Nov/2026:14:02:00 +0000] "POST /api/auth/login HTTP/1.1" 422 120 "-" "curl/8.4.0"
-    32: 192.0.2.77 - - [17/Nov/2026:14:02:03 +0000] "POST /api/auth/login HTTP/1.1" 422 120 "-" "curl/8.4.0"
-    38: 192.0.2.77 - - [17/Nov/2026:14:02:26 +0000] "POST /api/auth/login HTTP/1.1" 200 640 "-" "curl/8.4.0"
   web_sensitive_file: 2 successful download(s) of sensitive path(s) by 192.0.2.77 (94.2 MB): /.env, /storage/logs/laravel.log.
-    85: 192.0.2.77 - - [17/Nov/2026:14:05:00 +0000] "GET /.env HTTP/1.1" 200 3314 "-" "curl/8.4.0"
-    88: 192.0.2.77 - - [17/Nov/2026:14:05:04 +0000] "GET /storage/logs/laravel.log HTTP/1.1" 200 98807795 "-" "curl/8.4.0"
+  web_sql_injection: 2 request(s) from 192.0.2.77 carrying SQL Injection payloads; HTTP [200]: server answered with success.
   ...
 ```
 
-- Each incident shows its severity, time window, the IPs and accounts involved, and one entry per finding:
-  the rule, what happened, and the log lines it is based on (line number and text).
+- Each incident shows its id, severity, time window, the IPs and accounts involved, and one line per
+  finding: the rule and what happened.
 - An incident is **detected** when its severity is HIGH or CRITICAL and the Verifier did not reject any of
   its findings. Only detected incidents are listed; `--all` lists the others too.
-- `--json FILE` writes the complete report: every incident and finding, all evidence lines, the Verifier's
-  audit, the MITRE ATT&CK techniques and the messages exchanged by the agents.
+- The evidence, the log lines each finding is based on, is in the JSON report.
 
 | Option | Effect |
 |---|---|
-| `--json FILE` | write the complete report as JSON |
+| `--json FILE` | write the full report as JSON |
+| `--ecs FILE` | write one JSON line per finding, with Elastic Common Schema fields |
+| `--navigator FILE` | write a MITRE ATT&CK Navigator layer |
+| `--min-level LEVEL` | show and write only findings of this severity or higher: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` |
+| `--from TIME`, `--to TIME` | analyze only the events inside this time window |
 | `--set PATH=VALUE` | override a setting for this run only (repeatable) |
 | `--all` | list every incident, not only detected ones |
 | `-q` | print nothing |
 | `--fail-on-incident` | exit with 1 when an incident is detected (for cron or CI) |
-| `--trace` | print every agent message to stderr |
+| `--trace` | print every agent message to stderr, and add the messages and the settings to the JSON report |
 
 Exit codes:
-- 0: the analysis finished;
-- 1: an incident was detected (only with `--fail-on-incident`);
+- 0: the command finished;
+- 1: an incident was detected (only with `--fail-on-incident`), or a case of `mazlog rules test` failed;
 - 2: bad input or configuration.
 
 Example for a nightly job:
@@ -74,6 +73,84 @@ Example for a nightly job:
 mazlog analyze /var/log/auth.log --json /srv/reports/auth-$(date +%F).json --fail-on-incident > /tmp/mazlog.txt \
   || mail -s "mazlog: incident on $(hostname)" secops@example.org < /tmp/mazlog.txt
 ```
+
+### Output formats
+
+`FILE` can be `-` in one of the three options: that output goes to standard output and the terminal report
+is not printed.
+
+- `--json FILE`: the full report.
+  - `run`: file name, log type, line count, time of the first and last event, and the filters used.
+  - `summary`: counts of events, findings, incidents and Verifier outcomes.
+  - `incidents`: each with its findings, and each finding with its evidence lines (line number and text).
+  - `audit`: what the Verifier checked and changed for every finding.
+  - `narrative`: the LLM summary, when enabled.
+  - `config`, `trace`: the settings in effect and the messages the agents exchanged, only with `--trace`.
+- `--ecs FILE`: one JSON object per line and per finding, for Elastic or OpenSearch.
+  - `@timestamp`, `event.start`, `event.end`: first and last event of the finding.
+  - `event.kind` is `alert`; `event.severity` is 1 (LOW) to 4 (CRITICAL).
+  - `rule.id`, `rule.name`, `message`, `log.file.path`.
+  - `threat.framework`, `threat.technique.id`/`name`/`reference`, and `threat.technique.subtechnique.*` for
+    sub-techniques such as T1110.001.
+  - `source.ip` and `user.name` when the finding has exactly one; `related.ip` and `related.user` list all.
+  - `url.path` when every evidence line requests the same path.
+  - `mazlog.incident_id`, `mazlog.incident_detected`, `mazlog.finding_id`, `mazlog.tier`, `mazlog.confidence`.
+- `--navigator FILE`: a layer for the [ATT&CK Navigator](https://mitre-attack.github.io/attack-navigator/)
+  (layer format 4.5, domain `enterprise-attack`). Each technique found is scored by the highest severity of
+  its findings, 1 (LOW) to 4 (CRITICAL), and its comment names the rules.
+
+```bash
+mazlog analyze access.log -q --ecs findings.ndjson --navigator layer.json
+mazlog analyze access.log --min-level HIGH --ecs -        # ECS lines on standard output
+```
+
+### Filters
+
+- `--min-level LEVEL` removes the findings below that severity, and the incidents left without a finding,
+  from the terminal report and from every written file. An incident that loses findings keeps its id.
+  The `audit` section of the JSON report still covers every finding. `--fail-on-incident` counts only the
+  incidents that remain.
+- `--from TIME` and `--to TIME` restrict the analysis to the events inside the window; both bounds are
+  inclusive. Events outside it are not analyzed at all, so thresholds and statistics see only the window.
+  - `TIME` is ISO 8601: `2026-11-17`, `2026-11-17T14:00` or `2026-11-17T14:00:00+01:00`. A date alone means
+    00:00 of that day.
+  - A time without a UTC offset is compared with the time as written in the log. A time with an offset
+    (or `Z`) is compared as an instant; log times without an offset are then read as UTC.
+    Give both bounds in the same form.
+  - A line without a time of its own, such as a stack-trace line, follows the line before it.
+  - Evidence keeps the line numbers of the original file.
+
+## Explain a line
+
+`mazlog explain` shows how mazlog reads single lines: the log type, the fields parsed from the line, and
+the rules of that log type. Give the lines as arguments, with `--file FILE`, or on standard input.
+
+```
+$ mazlog explain 'Nov 17 02:10:05 web01 sshd[4242]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2'
+line 1: Nov 17 02:10:05 web01 sshd[4242]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2
+  log type: syslog
+  event: auth_failure
+  time: 2026-11-17T02:10:05
+  severity: WARN
+  source_ip: 203.0.113.45
+  user: admin
+  host: web01
+  process: sshd
+  service: ssh
+  rules:
+    syslog_ssh_brute_force: needs more events: a failed SSH login; the rule needs 5 failed SSH logins from one IP within 60s
+    syslog_sudo_after_failures: needs more events: a failed authentication; the rule needs 3 by one user, then a successful sudo within 300s
+    any_rate_spike: needs more events: the rule compares the number of events per 60s window across the log
+    any_source_outlier: needs more events: the rule compares the number of events per source IP across the log
+    no match: syslog_service_account_escalation, syslog_off_hours_login, syslog_unknown_ip_login, syslog_process_crash
+```
+
+- Each line is taken on its own, with the settings in effect (`--set` works as in `analyze`).
+- `match`: a rule that decides on one event matched the line; the outcome tier, severity and description
+  follow.
+- `needs more events`: the rule counts this line, but it needs a threshold, a sequence or statistics over
+  more events. `mazlog explain` never reports such a rule as a match; run `mazlog analyze` on the log.
+- `no match`: the other enabled rules of that log type. `disabled`: rules switched off in the settings.
 
 ## Configure
 
@@ -114,6 +191,15 @@ The settings you will most likely tune:
 ## Rules
 
 Every detection is a rule with a stable id. Each finding in a report names its rule in the `rule` field.
+
+```bash
+mazlog rules list                      # id, title, level, enabled, ATT&CK tags
+mazlog rules list brute_force          # filter on any column
+mazlog rules show web_sql_injection    # the rule file and the rule's settings in effect
+mazlog rules test                      # run the fixtures of every rule
+mazlog rules test web_sql_injection    # of one rule
+```
+
 A rule is one TOML file, `src/mazlog/rules/<logsource>/<id>.toml`, where the logsource is `syslog`, `web`,
 `app`, or `any` for rules that work on every log type; the id starts with the logsource.
 
@@ -133,7 +219,10 @@ status = "stable"                      # stable | test | experimental
 description = "Many 404 responses for one IP: content discovery or scanning without a clear payload."
 level = "medium"                       # the highest severity the rule assigns
 tags = ["attack.reconnaissance", "attack.t1595.003"]              # MITRE ATT&CK tactic and technique
-references = ["Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b"]
+references = [
+    "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
+    "https://attack.mitre.org/techniques/T1595/003/",
+]
 logsource = "web"
 falsepositives = ["Crawlers following broken links"]
 
@@ -143,7 +232,8 @@ threshold = 20                         # default value of each parameter of that
 window_s = 60
 ```
 
-`tags`, `references` and `falsepositives` are optional. The detectors are in `src/mazlog/detectors/`; each
+`tags`, `references` and `falsepositives` are optional. The builtin rules reference the ATT&CK page of each
+technique in their tags. The detectors are in `src/mazlog/detectors/`; each
 declares its parameters with their type and range. The rule file sets their defaults and the configuration
 overrides them:
 
@@ -182,6 +272,40 @@ blocked_statuses = [403, 406, 429, 444]
 patterns = ['\{\{.*\}\}', '\$\{.*\}']
 ```
 
+### Rule fixtures
+
+A fixture is a log with the findings the rule must produce on it. The fixtures of a rule are in a directory
+named after its id, with two files per case:
+
+```
+<rule-id>/<case>.log     the log to analyze
+<rule-id>/<case>.json    {"config": {...}, "findings": [...]}
+```
+
+- The log is analyzed with the default settings plus the case's `config`. Your config file is not used, so
+  a case gives the same result on every machine.
+- Each entry of `findings` holds `category`, `tier`, `severity`, `confidence`, `mitre`, `entities` and
+  `evidence_lines` (line numbers). A case passes when the rule's findings equal the list; an empty list
+  means the rule must stay silent.
+- `mazlog rules test` looks for the `<rule-id>/` directory in `rules.d/` next to the config file, then in
+  `./tests/rules/`, which holds the fixtures of the builtin rules in a checkout of this repository. They
+  are not installed with the package. `--fixtures DIR` looks in `DIR` only.
+
+Fixtures of your own rule go next to it:
+
+```
+rules.d/web_template_injection.toml
+rules.d/web_template_injection/expression.log
+rules.d/web_template_injection/expression.json
+```
+
+```
+$ mazlog rules test web_template_injection
+web_template_injection  (rules.d/web_template_injection)
+  pass  expression
+1 case(s) for 1 rule(s): 1 passed, 0 failed
+```
+
 ## How it works
 
 Six agents run concurrently. They talk only through FIPA-ACL messages on an asyncio bus. A message has the
@@ -209,7 +333,7 @@ for inc in report["incidents"]:
 ```
 
 `analyze()`, the async version, also accepts an `observer` callback that receives every agent message as it
-is sent. To use your own rules from Python, call `mazlog.config.use_rules("rules.d")` first.
+is sent. `mazlog.report.to_json(report)` gives the report as `--json` writes it. To use your own rules from Python, call `mazlog.config.use_rules("rules.d")` first.
 
 ### Confidence and detection
 
@@ -234,8 +358,9 @@ An incident is detected when its severity is HIGH or CRITICAL and none of its fi
 
 ### LLM narrative
 
-Set `relator.llm.enabled=true` to have a local Ollama model summarize the verified findings at the end of
-the report. If the model is unreachable, the report says so and is otherwise unchanged.
+Set `relator.llm.enabled=true` to have a local Ollama model summarize the verified findings. The summary is
+written to the JSON report as `narrative`, not to the terminal. If the model is unreachable, `llm_error`
+says so and the report is otherwise unchanged.
 
 ## Development
 
@@ -255,15 +380,16 @@ src/mazlog/
   rules/<logsource>/<id>.toml       the rules
   detectors/                        the Python logic the rules select
   governance.py                     confidence tiers and the Verifier's audit
-  report.py                         the terminal report
+  report.py  formats.py             the terminal and JSON reports; ECS lines and the Navigator layer
+  timewindow.py                     the --from / --to filter
+  explain.py  ruletest.py           mazlog explain; the rule fixtures behind mazlog rules test
 tests/
   rules/<rule-id>/<case>.log, .json one fixture directory per rule
   golden/                           expected results of the synthetic scenarios
 ```
 
-- **Rule tests.** `tests/rules/<rule-id>/<case>.log` is analyzed with the `config` of `<case>.json`, and the
-  findings of that rule must equal its `findings`. Every rule needs a case where it fires and one where it
-  stays silent.
+- **Rule tests.** `tests/rules/` holds the fixtures of the builtin rules (see Rule fixtures). The test suite
+  and `mazlog rules test` run them. Every rule needs a case where it fires and one where it stays silent.
 - **Golden tests.** `tests/test_golden.py` compares the detection results on the synthetic scenarios with
   `tests/golden/*.json`, and on the AIT V2 logs with a local, git-ignored golden when the dataset is present.
 - After an intended change, review the difference and regenerate both with
