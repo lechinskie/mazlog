@@ -89,11 +89,6 @@ SETTINGS: list[Field] = [
           "outage.", source=LE_GUARD),
     Field("relator.correlation_window_s", 600, "int", "Correlation window (s)",
           "Findings that share an IP or a user and are closer than this form one incident.", 1, 604800),
-    Field("relator.llm.enabled", False, "bool", "LLM narrative",
-          "Ask a local Ollama model to summarize the verified findings."),
-    Field("relator.llm.endpoint", "http://localhost:11434/api/generate", "str", "Ollama endpoint"),
-    Field("relator.llm.model", "llama3.2:3b", "str", "Ollama model"),
-    Field("relator.llm.timeout_s", 60, "int", "LLM timeout (s)", "", 1, 600),
 ]
 
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")

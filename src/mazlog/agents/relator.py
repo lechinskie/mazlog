@@ -2,14 +2,11 @@
 
 Findings that share an IP or a user and are close in time form one incident. An incident is detected when
 its severity is HIGH or CRITICAL and the audit rejected none of its findings (Le et al. 2026, Aggregator).
-An optional local LLM summarizes the verified findings.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
-import urllib.request
 from datetime import datetime, timezone
 
 from .. import governance as g
@@ -87,22 +84,6 @@ def build_incidents(findings: list[dict], cfg: dict) -> list[dict]:
     return incidents
 
 
-def llm_narrative(incidents: list[dict], cfg: dict) -> str:
-    llm = cfg["relator"]["llm"]
-    facts = [{"id": i["id"], "severity": i["severity"], "detected": i["incident_detected"],
-              "entities": i["entities"], "start": i["start_ts"], "end": i["end_ts"],
-              "mitre": [m["id"] for m in i["mitre"]],
-              "findings": [{"category": f["category"], "tier": f["tier"], "confidence": f["confidence"],
-                            "description": f["description"]} for f in i["findings"]]} for i in incidents]
-    prompt = ("You are a SOC analyst. Write a short incident summary (max 6 sentences) for a human operator. "
-              "Use ONLY the verified facts below; do not invent IPs, users, times or techniques. "
-              "Start with the most severe incident.\n\nVERIFIED FACTS (JSON):\n" + json.dumps(facts, indent=1))
-    body = json.dumps({"model": llm["model"], "prompt": prompt, "stream": False}).encode()
-    req = urllib.request.Request(llm["endpoint"], data=body, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=llm["timeout_s"]) as r:
-        return json.loads(r.read())["response"].strip()
-
-
 class Relator(Agent):
     name = RELATOR
 
@@ -113,17 +94,9 @@ class Relator(Agent):
         findings, audit = c["findings"], c["audit"]
         await self.set_state("working", f"correlating {len(findings)} findings")
         incidents = await asyncio.to_thread(build_incidents, findings, self.cfg)
-        text = llm_error = None
-        if self.cfg["relator"]["llm"]["enabled"] and incidents:
-            await self.set_state("working", "asking local LLM for the narrative")
-            try:
-                text = await asyncio.to_thread(llm_narrative, incidents, self.cfg)
-            except Exception as e:  # the report does not depend on the LLM
-                llm_error = f"{type(e).__name__}: {e}"
         counts = {s: sum(1 for a in audit if a["status"] == s) for s in ("PASS", "CORRECTED", "FAIL")}
         report = {
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "narrative": text, "llm_error": llm_error,
             "summary": {
                 "findings_total": len(audit), "verified": counts["PASS"], "corrected": counts["CORRECTED"],
                 "rejected": counts["FAIL"], "incidents": len(incidents),

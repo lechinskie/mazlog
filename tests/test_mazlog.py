@@ -270,7 +270,7 @@ def test_audit_lists_the_findings_of_each_detector_in_order(samples):
 # ------------------------------------------------------------------ reports
 def test_terminal_report_has_one_line_per_finding(samples):
     rep = analyze_sync((samples / "web_attack.log").read_text(), "web_attack.log", extra_findings=fabricated)
-    text = to_text({**rep, "narrative": "Written by the model.", "llm_error": "URLError"})
+    text = to_text(rep)
     inc, other = rep["incidents"][0], rep["incidents"][-1]
     shown = [i for i in rep["incidents"] if i["incident_detected"]]
     assert text.startswith("web_attack.log: 1 incident(s) detected, ")
@@ -281,14 +281,14 @@ def test_terminal_report_has_one_line_per_finding(samples):
     assert "Verifier rejected 2 finding(s): T-1, T-3\n" in text
     # the header; per incident a blank line, its header and its findings; the Verifier's two lines
     assert len(text.splitlines()) == 1 + sum(2 + len(i["findings"]) for i in shown) + 2
-    assert "Written by the model." not in text and "URLError" not in text and other["id"] not in text
+    assert other["id"] not in text
     assert f"{other['id']}  {other['severity']}" in to_text(rep, show_all=True)
 
 
 def test_json_report_holds_no_internal_fields(samples):
     rep = analyze_sync((samples / "web_attack.log").read_text(), "web_attack.log")
     out = to_json(rep)
-    assert set(out) == {"generated_at", "narrative", "llm_error", "summary", "run", "incidents", "audit"}
+    assert set(out) == {"generated_at", "summary", "run", "incidents", "audit"}
     assert set(out["run"]) == {"filename", "log_type", "lines", "start_ts", "end_ts", "run_id", "elapsed_s"}
     assert set(out["summary"]) == {"findings_total", "verified", "corrected", "rejected", "incidents",
                                    "incidents_detected", "events"}

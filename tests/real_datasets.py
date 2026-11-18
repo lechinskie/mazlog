@@ -1,4 +1,4 @@
-"""Evaluate mazlog on the real public datasets in ./datasets (see datasets/SOURCES.md).
+"""Evaluate mazlog on the real public datasets in ./datasets (python datasets.py).
 
     python tests/real_datasets.py [--only NAME] [--config FILE]
 
