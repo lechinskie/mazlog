@@ -124,37 +124,6 @@ def llm_narrative(incidents: list[dict], cfg: dict) -> str:
         return json.loads(r.read())["response"].strip()
 
 
-def to_markdown(rep: dict) -> str:
-    s = rep["summary"]
-    L = [f"# mazlog report - {rep['run'].get('filename', '')}" if "run" in rep else "# mazlog report", "",
-         f"Generated {rep['generated_at']}", "", "## Summary", "", rep["narrative"], "",
-         f"| Lines | Events | Findings | Verified | Corrected | Rejected | Incidents | Detected |",
-         "|---|---|---|---|---|---|---|---|",
-         f"| {s['lines']} | {s['events']} | {s['findings_total']} | {s['verified']} | {s['corrected']} | "
-         f"{s['rejected']} | {s['incidents']} | {s['incidents_detected']} |", ""]
-    for inc in rep["incidents"]:
-        flag = "INCIDENT DETECTED" if inc["incident_detected"] else "not escalated"
-        L += [f"## {inc['id']} - {inc['severity']} - {flag}", "",
-              f"- Window: {inc['start_ts']} -> {inc['end_ts']}",
-              f"- Entities: IPs {', '.join(inc['entities']['ips']) or '-'}; users {', '.join(inc['entities']['users']) or '-'}",
-              f"- MITRE ATT&CK: {', '.join(m['id'] + ' ' + m['name'] for m in inc['mitre']) or '-'}",
-              f"- Max confidence: {inc['confidence']}%", "", "### Findings", ""]
-        for f in inc["findings"]:
-            L.append(f"- **{f['id']} {f['category']}** ({f['rule']}, {f['tier']}, {f['severity']}, "
-                     f"{f['confidence']}%, audit {f['audit']['status']}): {f['description']}")
-            for r in f["audit"]["reasons"]:
-                L.append(f"  - guard: {r}")
-            L.append("")
-            L.append("  ```")
-            L += [f"  {e['line']:>6}: {e['text']}" for e in f["evidence"]]
-            L.append("  ```")
-        L.append("")
-    rej = [a for a in rep["audit"] if a["status"] == "FAIL"]
-    if rej:
-        L += ["## Rejected by the Verifier", ""] + [f"- {a['finding_id']} ({a['rule']}): {'; '.join(a['reasons'])}" for a in rej] + [""]
-    return "\n".join(L)
-
-
 class Relator(Agent):
     name = RELATOR
 

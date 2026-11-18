@@ -20,6 +20,8 @@ class Normalizer(Agent):
         self.prev = None
         self.last_epoch = None
         self.counts = {"events": 0, "empty": 0, "debug_dropped": 0, "unparsed": 0}
+        self.first: tuple[float, str] | None = None  # (epoch, timestamp) of the earliest and latest event
+        self.last: tuple[float, str] | None = None
 
     def _normalize(self, start: int, lines: list[str]) -> list[dict]:
         out = []
@@ -33,6 +35,10 @@ class Normalizer(Agent):
                 self.counts["unparsed"] += 1
                 continue
             self.prev = ev
+            if ev["timestamp"] is not None:
+                stamp = (ev["epoch"], ev["timestamp"])
+                self.first = min(self.first or stamp, stamp)
+                self.last = max(self.last or stamp, stamp)
             if ev["epoch"] is None and self.last_epoch is not None:
                 ev["epoch"] = self.last_epoch
             if ev["epoch"] is not None:
@@ -57,4 +63,5 @@ class Normalizer(Agent):
             done = {"type": "end", **self.counts}
             await self.send(SIGNATURES, INFORM, done)
             await self.send(ANOMALY, INFORM, done)
-            await self.stage_done(in_reply_to=msg.reply_with, **self.counts)
+            await self.stage_done(in_reply_to=msg.reply_with, **self.counts,
+                                  first_ts=self.first and self.first[1], last_ts=self.last and self.last[1])

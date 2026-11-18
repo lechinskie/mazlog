@@ -15,30 +15,7 @@ from pathlib import Path
 
 from . import __version__
 from . import config as config_mod
-
-
-def _print_report(rep: dict, show_all: bool) -> None:
-    s = rep["summary"]
-    print(f"mazlog {__version__}  {rep['run']['filename']}  ({rep['run']['log_type']}, {s['lines']} lines, "
-          f"{s['events']} events, {rep['run']['elapsed_s']}s)")
-    print(f"findings {s['findings_total']} ({s['verified']} verified, {s['corrected']} corrected by the Verifier, "
-          f"{s['rejected']} rejected)  ->  {s['incidents']} incident(s), {s['incidents_detected']} detected\n")
-    shown = [i for i in rep["incidents"] if show_all or i["incident_detected"]]
-    for inc in shown:
-        flag = "DETECTED" if inc["incident_detected"] else "-"
-        who = ", ".join(inc["entities"]["ips"][:4] + inc["entities"]["users"][:4]) or "-"
-        print(f"{inc['id']}  {inc['severity']:<8} {inc['confidence']:>3}%  {flag:<8}  {inc['start_ts'] or '?'} .. {inc['end_ts'] or '?'}  {who}")
-        for f in inc["findings"]:
-            mark = "*" if f["audit"]["status"] == "CORRECTED" else " "
-            print(f"   {mark} {f['id']:<8} {f['category']:<24} {f['tier']:<10} {f['confidence']:>3}%  {f['description'][:100]}")
-        print()
-    hidden = len(rep["incidents"]) - len(shown)
-    if hidden:
-        print(f"({hidden} lower-severity incident(s) not shown; use --all, or see the --md / --json report)\n")
-    for a in rep["audit"]:
-        if a["status"] == "FAIL":
-            print(f"   x {a['finding_id']} rejected by the Verifier: {'; '.join(a['reasons'])}")
-    print(rep["narrative"])
+from .report import to_text
 
 
 def _load_cfg(args) -> dict:
@@ -75,7 +52,7 @@ def cmd_analyze(args) -> int:
         print(f"mazlog: input rejected: {err}", file=sys.stderr)
         return 2
     if not args.quiet:
-        _print_report(rep, args.all)
+        print(to_text(rep, args.all), end="")
     if args.json:
         Path(args.json).write_text(json.dumps({k: v for k, v in rep.items() if k != "markdown"}, indent=2, default=str))
     if args.md:

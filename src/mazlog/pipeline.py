@@ -9,8 +9,9 @@ from typing import Any
 
 from . import config as config_mod
 from .agents import (AGENT_ORDER, AnomalyDetector, Coordinator, Normalizer, Relator, SignatureDetector,
-                     Verifier, to_markdown, validate_input)
+                     Verifier, validate_input)
 from .bus import Bus, Observer
+from .report import to_markdown
 
 AGENT_INFO = {
     "coordinator": {"title": "1. Coordinator", "role": "Validates input, detects log type, splits into blocks, "
@@ -59,7 +60,8 @@ async def analyze(data: bytes | str, filename: str = "input.log", cfg: dict | No
         await asyncio.gather(*tasks, return_exceptions=True)
     elapsed = time.perf_counter() - t0
     norm = report["run"]["stages"].get("normalizer", {})
-    report["run"].update(run_id=run_id, elapsed_s=round(elapsed, 4), messages=len(bus.trace))
+    report["run"].update(run_id=run_id, elapsed_s=round(elapsed, 4), messages=len(bus.trace),
+                         start_ts=norm.get("first_ts"), end_ts=norm.get("last_ts"))
     report["summary"].update(lines=report["run"]["lines"], events=norm.get("events", 0))
     report["config"] = cfg
     report["trace"] = bus.trace

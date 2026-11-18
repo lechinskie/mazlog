@@ -423,8 +423,8 @@ function renderReport(r) {
     h("div", { class: "stats", style: "margin-top:12px" }, ...[
       [S.lines, "lines"], [S.events, "events"], [S.findings_total, "findings"], [S.verified, "pass"], [S.corrected, "corrected"],
       [S.rejected, "rejected"], [S.incidents, "incidents"], [S.incidents_detected, "detected"]].map(([v, l]) => h("div", { class: "stat" }, h("b", {}, v), h("span", {}, l)))),
-    h("p", {}, r.narrative),
-    h("div", { class: "small muted" }, "Narrative: " + r.narrative_source + (r.llm_error ? ` (LLM unavailable: ${r.llm_error})` : ""))));
+    r.narrative_source.startsWith("llm:") ? h("p", {}, r.narrative) : null,
+    r.llm_error ? h("div", { class: "small muted" }, `LLM narrative unavailable: ${r.llm_error}`) : null));
 
   if (!r.incidents.length) wrap.append(h("div", { class: "panel empty" }, "No findings survived verification."));
   const PAGE = 50;

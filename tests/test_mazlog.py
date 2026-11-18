@@ -10,6 +10,7 @@ from mazlog.agents import Agent, InputError, validate_input
 from mazlog.bus import REQUEST, Bus
 from mazlog.cli import main as cli
 from mazlog.pipeline import analyze_sync
+from mazlog.report import to_markdown, to_text
 from scenarios import evaluate_dir, generate
 
 ORIG = ["line one", "Nov 17 02:10:05 web01 sshd[1]: Failed password for root from 1.2.3.4 port 1 ssh2"]
@@ -232,6 +233,28 @@ def test_config_changes_behaviour(samples):
     rules = [f for i in analyze_sync(text, "a.log", loose)["incidents"] for f in i["findings"]
              if f["rule"] == "auth_ssh_brute_force"]
     assert any("198.51.100.7" in f["entities"]["ips"] for f in rules)
+
+
+# ------------------------------------------------------------------ reports
+def test_reports_list_incidents_with_evidence(samples):
+    rep = analyze_sync((samples / "web_attack.log").read_text(), "web_attack.log", extra_findings=fabricated)
+    md, text = rep["markdown"], to_text(rep)
+    inc = rep["incidents"][0]
+    finding = inc["findings"][0]
+    line = finding["evidence"][0]
+    assert "| Incident | Severity | Confidence | Detected | Time window | Entities | Rules |" in md
+    assert f"## {inc['id']}" in md and f"### {finding['id']} {finding['rule']}" in md
+    assert f"{line['line']:>6}: {line['text']}" in md
+    assert f"- Time range: {rep['run']['start_ts']} .. {rep['run']['end_ts']}" in md
+    assert "## Rejected by the Verifier" in md and "Rejected by the Verifier:" in text
+    reasons = [r for a in rep["audit"] if a["status"] == "CORRECTED" for r in a["reasons"]]
+    assert reasons and md.count("Verifier: ") == len(reasons) and all(f"Verifier: {r}" in to_text(rep, show_all=True) for r in reasons)
+    assert rep["narrative"] not in md and rep["narrative"] not in text
+    assert inc["id"] in text and rep["incidents"][-1]["id"] not in text
+    assert rep["incidents"][-1]["id"] in to_text(rep, show_all=True)
+    assert "recommend" not in json.dumps(rep).lower()
+    llm = {**rep, "narrative": "Written by the model.", "narrative_source": "llm:test"}
+    assert "Written by the model." in to_markdown(llm) and "Written by the model." in to_text(llm)
 
 
 # ------------------------------------------------------------------ command line
