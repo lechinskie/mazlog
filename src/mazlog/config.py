@@ -57,6 +57,9 @@ SETTINGS: list[Field] = [
     Field("normalizer.drop_debug", True, "bool", "Drop DEBUG lines", "DEBUG lines are not analyzed."),
     Field("normalizer.default_year", 0, "int", "Year for syslog lines",
           "Classic syslog timestamps have no year. 0 = current year.", 0, 9999),
+    Field("normalizer.workers", 0, "int", "Parser processes",
+          "Worker processes that parse a log of more than 100000 lines. 0 = one per CPU, at most 8; "
+          "1 = parse in the main process.", 0, 64),
     Field("signatures.max_evidence_lines", 10, "int", "Max evidence lines per finding",
           "Evidence lines kept per finding. The finding still counts every matching event.", 1, 1000),
     Field("signatures.ignore_fallback_page", True, "bool", "Ignore catch-all page",

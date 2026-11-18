@@ -166,7 +166,7 @@ class RuleSet:
 
     def feed(self, events: list[Event]) -> None:
         for run in self.by_line:
-            run.feed(events)
+            run.feed(run.select(events))
         if not (self.by_time or self.web):
             return
         timed = [e for e in events if e.event_type in self.kinds and e.epoch is not None]
@@ -186,12 +186,26 @@ class RuleSet:
         if not timed:
             return
         for run in self.by_time:
-            run.feed(timed)
+            run.feed(run.select(timed))
         if self.web:
             requests = [e for e in timed if type(e) is WebEvent]
-            if requests:
+            for run in self.web:
+                run.feed(run.select(requests))
+
+    def select(self, events: list[Event]) -> list[Event]:
+        """The events at least one rule uses, in line order. Feeding only these gives the same findings."""
+        picked: dict[int, Event] = {}
+        for run in self.by_line:
+            picked.update((e.line, e) for e in run.select(events))
+        if self.by_time or self.web:
+            timed = [e for e in events if e.event_type in self.kinds and e.epoch is not None]
+            for run in self.by_time:
+                picked.update((e.line, e) for e in run.select(timed))
+            if self.web:
+                requests = [e for e in timed if type(e) is WebEvent]
                 for run in self.web:
-                    run.feed(requests)
+                    picked.update((e.line, e) for e in run.select(requests))
+        return [picked[line] for line in sorted(picked)]
 
     def finish(self) -> list[dict]:
         """Findings of every rule, in evaluation order."""

@@ -40,17 +40,20 @@ class app_error_template(RuleRun):
         self.groups: dict[str, _Errors] = {}
         self.last: tuple[int, _Errors] | None = None  # the latest error: its stack frames follow it
 
+    def select(self, events: list[Event]) -> list[Event]:
+        return [e for e in events if e.event_type == "stack_frame"
+                or (e.event_type == "app_log" and e.severity in ("ERROR", "CRITICAL"))]
+
     def feed(self, events: list[Event]) -> None:
         cap = self.ctx.max_evidence
         for e in events:
-            kind = e.event_type
-            if kind == "stack_frame":
+            if e.event_type == "stack_frame":
                 if self.last is not None and self.last[0] == e.parent_line:
                     errors = self.last[1]
                     errors.frames += 1
                     if len(errors.stack) < cap:
                         errors.stack.append(e)
-            elif kind == "app_log" and e.severity in ("ERROR", "CRITICAL"):
+            else:
                 template = message_template(e.message)
                 errors = self.groups.get(template)
                 if errors is None:

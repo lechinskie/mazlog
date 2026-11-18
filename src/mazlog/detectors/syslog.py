@@ -29,18 +29,19 @@ class ssh_failure_burst(RuleRun):
         self.bursts = Bursts(self.ctx.max_evidence, self.win, self.p["threshold"])
         self.same_second: list[Event] = []  # logins at the latest time seen: a burst may start there
 
+    def select(self, events: list[Event]) -> list[Event]:
+        return [e for e in events if e.source_ip and e.event_type in self.kinds]
+
     def feed(self, events: list[Event]) -> None:
         win, bursts = self.win, self.bursts
         for e in events:
-            kind = e.event_type
-            if kind == "auth_failure":
-                if e.source_ip:
-                    burst = bursts.add(e.source_ip, e)
-                    if burst.info is None:
-                        burst.info = [set(), next((s for s in self.same_second if s.epoch == e.epoch
-                                                   and s.source_ip == e.source_ip), None)]
-                    burst.info[0].add(e.user)
-            elif kind == "auth_success" and e.source_ip:
+            if e.event_type == "auth_failure":
+                burst = bursts.add(e.source_ip, e)
+                if burst.info is None:
+                    burst.info = [set(), next((s for s in self.same_second if s.epoch == e.epoch
+                                               and s.source_ip == e.source_ip), None)]
+                burst.info[0].add(e.user)
+            else:
                 if self.same_second and self.same_second[0].epoch != e.epoch:
                     self.same_second = []
                 self.same_second.append(e)
@@ -89,18 +90,15 @@ class sudo_after_failures(RuleRun):
         self.last_fired: dict[str, float] = {}
         self.findings: list[dict] = []
 
+    def select(self, events: list[Event]) -> list[Event]:
+        return [e for e in events if e.event_type in FAILURES or (e.event_type == "sudo_success" and e.user)]
+
     def feed(self, events: list[Event]) -> None:
         win, recent, waiting = self.p["window_s"], self.recent, self.waiting
         for e in events:
-            kind = e.event_type
-            if kind == "sudo_success":
-                if not e.user:
-                    continue
-            elif kind not in FAILURES:
-                continue
             if waiting and waiting[0].epoch != e.epoch:
                 self._judge()
-            if kind == "sudo_success":
+            if e.event_type == "sudo_success":
                 waiting.append(e)
             else:
                 while recent and recent[0].epoch < e.epoch - win:
@@ -171,13 +169,14 @@ class service_account_session(RuleRun):
     def _is_service(self, e: Event) -> bool:
         return (e.user in self.accounts) or (e.uid is not None and 0 < e.uid <= self.p["uid_max"])
 
+    def select(self, events: list[Event]) -> list[Event]:
+        return [e for e in events if e.event_type in self.kinds]
+
     def feed(self, events: list[Event]) -> None:
         win = self.p["window_s"]
         reach = max(win, self.SAME_SWITCH_S)
         for e in events:
             kind = e.event_type
-            if kind != "sudo_success" and kind != "su_success":
-                continue
             t = e.epoch
             if self.open and t - self.open[0].first.epoch > reach:
                 self.open = [s for s in self.open if t - s.first.epoch <= reach]
@@ -244,13 +243,15 @@ class _Logins(RuleRun):
     def suspicious(self, e: Event) -> bool:
         raise NotImplementedError
 
+    def select(self, events: list[Event]) -> list[Event]:
+        return [e for e in events if e.event_type == "auth_success" and self.suspicious(e)]
+
     def feed(self, events: list[Event]) -> None:
         for e in events:
-            if e.event_type == "auth_success" and self.suspicious(e):
-                group = self.groups.get((e.user, e.source_ip))
-                if group is None:
-                    group = self.groups[(e.user, e.source_ip)] = self.ctx.group()
-                group.add(e)
+            group = self.groups.get((e.user, e.source_ip))
+            if group is None:
+                group = self.groups[(e.user, e.source_ip)] = self.ctx.group()
+            group.add(e)
 
 
 def _check_hours(p: dict) -> str | None:
@@ -318,15 +319,17 @@ class crash_event(RuleRun):
     def start(self) -> None:
         self.groups: dict[str, object] = {}
 
+    def select(self, events: list[Event]) -> list[Event]:
+        return [e for e in events if e.event_type == "crash"]
+
     def feed(self, events: list[Event]) -> None:
         for e in events:
-            if e.event_type == "crash":
-                template = message_template(e.message)
-                group = self.groups.get(template)
-                if group is None:
-                    group = self.groups[template] = self.ctx.group((e.message, set()))
-                group.add(e)
-                group.info[1].add(e.source_ip)
+            template = message_template(e.message)
+            group = self.groups.get(template)
+            if group is None:
+                group = self.groups[template] = self.ctx.group((e.message, set()))
+            group.add(e)
+            group.info[1].add(e.source_ip)
 
     def finish(self) -> list[dict]:
         return [self.ctx.finding(

@@ -56,7 +56,7 @@ class Agent:
                 if self.name != COORDINATOR:
                     await self.send(COORDINATOR, FAILURE, {
                         "type": "error", "agent": self.name, "error": f"{type(e).__name__}: {e}",
-                        "trace": traceback.format_exc(limit=3)}, in_reply_to=msg.reply_with)
+                        "trace": traceback.format_exc(limit=3)}, in_reply_to=getattr(e, "reply_with", msg.reply_with))
                 continue
             if self.state == "working":
                 await self.set_state("idle")

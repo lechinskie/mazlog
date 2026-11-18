@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-
 from .. import config
 from ..bus import INFORM, Message
 from ..rules import RuleSet

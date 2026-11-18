@@ -105,23 +105,24 @@ class rate_zscore(RuleRun):
             self.runs.append(entry)
             self.run_of.update(dict.fromkeys(run, entry))
 
+    def select(self, events: list[Event]) -> list[Event]:
+        run_of, win = self.run_of, self.p["window_s"]
+        return [e for e in events if int(e.epoch // win) in run_of] if run_of else []
+
     def feed(self, events: list[Event]) -> None:
         run_of, win, cap = self.run_of, self.p["window_s"], self.ctx.max_evidence
-        if not run_of:
-            return
         for e in events:
             window = int(e.epoch // win)
-            entry = run_of.get(window)
-            if entry is not None:
-                entry[2].add(e, cap)
-                ip = e.source_ip
-                if ip:
-                    sample = entry[3].get(ip)
-                    if sample is None:
-                        sample = entry[3][ip] = _Sample((window, e.line))
-                    elif window < sample.seen_at[0]:
-                        sample.seen_at = (window, e.line)
-                    sample.add(e, cap)
+            entry = run_of[window]
+            entry[2].add(e, cap)
+            ip = e.source_ip
+            if ip:
+                sample = entry[3].get(ip)
+                if sample is None:
+                    sample = entry[3][ip] = _Sample((window, e.line))
+                elif window < sample.seen_at[0]:
+                    sample.seen_at = (window, e.line)
+                sample.add(e, cap)
 
     def finish(self) -> list[dict]:
         win, thr = self.p["window_s"], self.p["z_threshold"]
@@ -180,13 +181,14 @@ class source_zscore(RuleRun):
             if z >= thr and n >= min_ev:
                 self.outliers[ip] = (z, _Sample())
 
+    def select(self, events: list[Event]) -> list[Event]:
+        outliers = self.outliers
+        return [e for e in events if e.source_ip in outliers] if outliers else []
+
     def feed(self, events: list[Event]) -> None:
         outliers, cap = self.outliers, self.ctx.max_evidence
-        if not outliers:
-            return
         for e in events:
-            if e.source_ip in outliers:
-                outliers[e.source_ip][1].add(e, cap)
+            outliers[e.source_ip][1].add(e, cap)
 
     def finish(self) -> list[dict]:
         thr = self.p["z_threshold"]

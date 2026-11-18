@@ -37,9 +37,12 @@ class Param:
 class RuleRun:
     """The state of one rule during one analysis. Subclasses are the detectors.
 
-    stream  which events `feed` receives: "web" (requests in time order), "timed" (the events of the types
+    stream  which events the rule reads: "web" (requests in time order), "timed" (the events of the types
             in `kinds` that have a time, in time order) or "events" (every event the agent receives, in
             line order)
+
+    `select` picks the events the rule uses and `feed` updates the state with them. `select` decides on each
+    event by itself, so it can also run ahead of time, in the process that parses a block.
     """
 
     stream = "timed"
@@ -61,7 +64,11 @@ class RuleRun:
     def start(self) -> None:
         pass
 
+    def select(self, events: list[Event]) -> list[Event]:
+        return events
+
     def feed(self, events: list[Event]) -> None:
+        """Take in events that `select` picked."""
         raise NotImplementedError
 
     def finish(self) -> list[dict]:

@@ -25,11 +25,13 @@ class http_404_burst(RuleRun):
     def start(self) -> None:
         self.bursts = Bursts(self.ctx.max_evidence, self.p["window_s"], self.p["threshold"])
 
+    def select(self, events: list[WebEvent]) -> list[WebEvent]:
+        return [e for e in events if e.status == 404]
+
     def feed(self, events: list[WebEvent]) -> None:
         add = self.bursts.add
         for e in events:
-            if e.status == 404:
-                add(e.source_ip, e)
+            add(e.source_ip, e)
 
     def finish(self) -> list[dict]:
         win = self.p["window_s"]
@@ -58,14 +60,12 @@ class url_payload(RuleRun):
         self.match = Matcher(self.p["patterns"])
         self.groups: dict[tuple, object] = {}
 
+    def select(self, events: list[WebEvent]) -> list[WebEvent]:
+        match = self.match
+        return [e for e in events if match(e.target)]
+
     def feed(self, events: list[WebEvent]) -> None:
-        match, known = self.match, self.match.cache
         for e in events:
-            hit = known.get(e.target)
-            if hit is None:
-                hit = match(e.target)
-            if not hit:
-                continue
             status = e.status
             if 200 <= status < 300:
                 tier = g.CONFIRMED
@@ -106,22 +106,27 @@ class user_agent_substring(RuleRun):
         self.tools: dict[str, str | None] = {}  # User-Agent -> the first scanner name it contains
         self.groups: dict[tuple, object] = {}
 
+    def _tool(self, ua: str) -> str | None:
+        try:
+            return self.tools[ua]
+        except KeyError:
+            low = ua.lower()
+            if len(self.tools) >= 50_000:
+                self.tools.clear()
+            tool = self.tools[ua] = next((t for t in self.names if t in low), None)
+            return tool
+
+    def select(self, events: list[WebEvent]) -> list[WebEvent]:
+        tool = self._tool
+        return [e for e in events if tool(e.user_agent)]
+
     def feed(self, events: list[WebEvent]) -> None:
-        tools = self.tools
         for e in events:
-            ua = e.user_agent
-            try:
-                tool = tools[ua]
-            except KeyError:
-                low = ua.lower()
-                if len(tools) >= 50_000:
-                    tools.clear()
-                tool = tools[ua] = next((t for t in self.names if t in low), None) if low else None
-            if tool:
-                group = self.groups.get((e.source_ip, tool))
-                if group is None:
-                    group = self.groups[(e.source_ip, tool)] = self.ctx.group()
-                group.add(e)
+            tool = self._tool(e.user_agent)
+            group = self.groups.get((e.source_ip, tool))
+            if group is None:
+                group = self.groups[(e.source_ip, tool)] = self.ctx.group()
+            group.add(e)
 
     def finish(self) -> list[dict]:
         return [self.ctx.finding(
@@ -146,16 +151,19 @@ class served_path_match(RuleRun):
         self.match = Matcher(self.p["patterns"])
         self.groups: dict[str, object] = {}
 
-    def feed(self, events: list[WebEvent]) -> None:
+    def select(self, events: list[WebEvent]) -> list[WebEvent]:
         match, shell_sizes = self.match, self.ctx.fallback_sizes
+        return [e for e in events
+                if 200 <= e.status < 300 and e.size > 0 and e.size not in shell_sizes and match(e.url_path)]
+
+    def feed(self, events: list[WebEvent]) -> None:
         for e in events:
-            if 200 <= e.status < 300 and e.size > 0 and e.size not in shell_sizes and match(e.url_path):
-                group = self.groups.get(e.source_ip)
-                if group is None:
-                    group = self.groups[e.source_ip] = self.ctx.group([set(), 0])
-                group.add(e)
-                group.info[0].add(e.url_path)
-                group.info[1] += e.size
+            group = self.groups.get(e.source_ip)
+            if group is None:
+                group = self.groups[e.source_ip] = self.ctx.group([set(), 0])
+            group.add(e)
+            group.info[0].add(e.url_path)
+            group.info[1] += e.size
 
     def finish(self) -> list[dict]:
         out = []
@@ -204,31 +212,24 @@ class script_in_upload_dir(RuleRun):
         return fallback_page_needs(cfg)
 
     def start(self) -> None:
-        script, dirs = Matcher([self.p["script_pattern"]]), Matcher(self.p["upload_dirs"])
-        self.planted: dict[str, bool] = {}
-        self.is_planted = lambda path: script(path) and dirs(path)
+        self.script, self.dirs = Matcher([self.p["script_pattern"]]), Matcher(self.p["upload_dirs"])
         self.groups: dict[tuple, object] = {}
 
+    def select(self, events: list[WebEvent]) -> list[WebEvent]:
+        shell_sizes, script, dirs = self.ctx.fallback_sizes, self.script, self.dirs
+        return [e for e in events
+                if 200 <= e.status < 300 and e.size not in shell_sizes and script(e.url_path) and dirs(e.url_path)]
+
     def feed(self, events: list[WebEvent]) -> None:
-        shell_sizes, planted = self.ctx.fallback_sizes, self.planted
         for e in events:
-            if not 200 <= e.status < 300 or e.size in shell_sizes:
-                continue
-            path = e.url_path
-            hit = planted.get(path)
-            if hit is None:
-                if len(planted) >= 50_000:
-                    planted.clear()
-                hit = planted[path] = self.is_planted(path)
-            if hit:
-                group = self.groups.get((e.source_ip, path))
-                if group is None:
-                    group = self.groups[(e.source_ip, path)] = self.ctx.group({})
-                group.add(e)
-                if len(group.info) < self.COMMANDS_KEPT and "?" in e.path:
-                    for cmd in _decoded_params(e):
-                        if len(group.info) < self.COMMANDS_KEPT:
-                            group.info.setdefault(cmd)
+            group = self.groups.get((e.source_ip, e.url_path))
+            if group is None:
+                group = self.groups[(e.source_ip, e.url_path)] = self.ctx.group({})
+            group.add(e)
+            if len(group.info) < self.COMMANDS_KEPT and "?" in e.path:
+                for cmd in _decoded_params(e):
+                    if len(group.info) < self.COMMANDS_KEPT:
+                        group.info.setdefault(cmd)
 
     def finish(self) -> list[dict]:
         out = []
@@ -267,15 +268,16 @@ class response_size_outlier(RuleRun):
         self.sizes: dict[str, list[int]] = {path: [] for path in self.ctx.profile.large_paths}
         self.candidates: list[WebEvent] = []
 
+    def select(self, events: list[WebEvent]) -> list[WebEvent]:
+        sizes = self.sizes
+        return [e for e in events if 200 <= e.status < 300 and e.url_path in sizes] if sizes else []
+
     def feed(self, events: list[WebEvent]) -> None:
         sizes, floor, factor = self.sizes, self.floor, self.p["factor"]
-        if not sizes:
-            return
         for e in events:
-            if 200 <= e.status < 300 and e.url_path in sizes:
-                sizes[e.url_path].append(e.size)
-                if e.size >= floor and e.size >= factor:
-                    self.candidates.append(e)
+            sizes[e.url_path].append(e.size)
+            if e.size >= floor and e.size >= factor:
+                self.candidates.append(e)
 
     def finish(self) -> list[dict]:
         if not self.candidates:
@@ -332,11 +334,14 @@ class http_login_failure_burst(RuleRun):
         else:
             seen[0] += 1
 
+    def select(self, events: list[WebEvent]) -> list[WebEvent]:
+        is_login, fail_statuses = self.is_login, self.fail_statuses
+        return [e for e in events if e.method == "POST" and (e.status in fail_statuses or 200 <= e.status < 300)
+                and is_login(e.url_path)]
+
     def feed(self, events: list[WebEvent]) -> None:
-        win, is_login, fail_statuses, bursts = self.win, self.is_login, self.fail_statuses, self.bursts
+        win, fail_statuses, bursts = self.win, self.fail_statuses, self.bursts
         for e in events:
-            if e.method != "POST" or not is_login(e.url_path):
-                continue
             if e.status in fail_statuses:
                 burst = bursts.add(e.source_ip, e)
                 if burst.info is None:
@@ -345,7 +350,7 @@ class http_login_failure_burst(RuleRun):
                         if s.epoch == e.epoch and s.source_ip == e.source_ip:
                             self._success(burst, s)
                 burst.info[0].add(e.url_path)
-            elif 200 <= e.status < 300:
+            else:
                 if self.same_second and self.same_second[0].epoch != e.epoch:
                     self.same_second = []
                 self.same_second.append(e)
@@ -382,11 +387,13 @@ class http_5xx_burst(RuleRun):
     def start(self) -> None:
         self.bursts = Bursts(self.ctx.max_evidence, self.p["window_s"], self.p["threshold"])
 
+    def select(self, events: list[WebEvent]) -> list[WebEvent]:
+        return [e for e in events if e.status >= 500]
+
     def feed(self, events: list[WebEvent]) -> None:
         add = self.bursts.add
         for e in events:
-            if e.status >= 500:
-                add((e.source_ip, e.url_path), e)
+            add((e.source_ip, e.url_path), e)
 
     def finish(self) -> list[dict]:
         win = self.p["window_s"]
@@ -408,15 +415,17 @@ class http_5xx_by_path(RuleRun):
     def start(self) -> None:
         self.groups: dict[str, object] = {}
 
-    def feed(self, events: list) -> None:
+    def select(self, events: list) -> list[WebEvent]:
+        return [e for e in events if type(e) is WebEvent and e.status >= 500]
+
+    def feed(self, events: list[WebEvent]) -> None:
         for e in events:
-            if e.event_type == "http_request" and e.status >= 500:
-                group = self.groups.get(e.url_path)
-                if group is None:
-                    group = self.groups[e.url_path] = self.ctx.group((set(), set()))
-                group.add(e)
-                group.info[0].add(e.source_ip)
-                group.info[1].add(e.status)
+            group = self.groups.get(e.url_path)
+            if group is None:
+                group = self.groups[e.url_path] = self.ctx.group((set(), set()))
+            group.add(e)
+            group.info[0].add(e.source_ip)
+            group.info[1].add(e.status)
 
     def finish(self) -> list[dict]:
         out = []
