@@ -99,12 +99,30 @@ def test_config_validation():
             C.validate(bad)
 
 
-def test_config_save_load(tmp_path):
+def test_config_file_holds_only_overrides(tmp_path, capsys):
     p = tmp_path / "c.json"
     cfg = C.defaults()
     cfg["rules"]["any_rate_spike"]["z_threshold"] = 2.5
     C.save(cfg, p)
-    assert C.load(p)["rules"]["any_rate_spike"]["z_threshold"] == 2.5
+    assert json.loads(p.read_text()) == {"rules": {"any_rate_spike": {"z_threshold": 2.5}}}
+    assert C.load(p) == cfg
+    C.save(C.defaults(), p)
+    assert json.loads(p.read_text()) == {}
+
+
+def test_unknown_config_keys_warn_and_are_ignored(tmp_path, capsys):
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({"anomaly": {"z_threshold": 2.5}, "rules": {"auth_ssh_brute_force": {"threshold": 9},
+                                                                        "web_scan_404": {"threshold": 40, "burst": 1}},
+                             "colour": "red"}))
+    cfg = C.load(p)
+    err = capsys.readouterr().err
+    for key in ("anomaly.z_threshold", "rules.auth_ssh_brute_force", "rules.web_scan_404.burst", "colour"):
+        assert f"unknown setting '{key}' ignored" in err
+    assert err.count("warning") == 4 and cfg["rules"]["web_scan_404"]["threshold"] == 40
+    assert cli(["--config", str(p), "config", "get", "rules.web_scan_404.threshold"]) == 0
+    p.write_text(json.dumps({"rules": {"web_scan_404": {"threshold": 0}}}))
+    assert cli(["--config", str(p), "config", "show"]) == 2
 
 
 def test_input_validation():
@@ -272,10 +290,12 @@ def test_cli_config(tmp_path, capsys):
     cfg = tmp_path / "c.json"
     assert cli(["--config", str(cfg), "config", "set", "rules.web_login_brute_force.threshold=10",
                 'rules.web_login_brute_force.paths=["/login"]', "rules.web_scan_404.enabled=false"]) == 0
-    saved = json.loads(cfg.read_text())["rules"]
-    assert saved["web_login_brute_force"]["threshold"] == 10
-    assert saved["web_login_brute_force"]["paths"] == ["/login"]
-    assert saved["web_scan_404"]["enabled"] is False
+    assert json.loads(cfg.read_text()) == {"rules": {
+        "web_login_brute_force": {"threshold": 10, "paths": ["/login"]}, "web_scan_404": {"enabled": False}}}
+    assert cli(["--config", str(cfg), "config", "set", "rules.web_scan_404.enabled=true"]) == 0
+    assert "web_scan_404" not in json.loads(cfg.read_text())["rules"]
+    fresh = tmp_path / "new.json"
+    assert cli(["--config", str(fresh), "config", "init"]) == 0 and json.loads(fresh.read_text()) == {}
     assert cli(["--config", str(cfg), "config", "set", "rules.web_login_brute_force.threshold=0"]) == 2
     assert cli(["--config", str(cfg), "config", "set", "rules.web_login_brute_force.paths=[\"(\"]"]) == 2
     assert cli(["--config", str(cfg), "config", "init"]) == 2  # refuses to overwrite

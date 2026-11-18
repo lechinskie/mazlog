@@ -78,7 +78,8 @@ mazlog analyze /var/log/auth.log --json /srv/reports/auth-$(date +%F).json --fai
 ## Configure
 
 Settings are read from `./mazlog.config.json` if it exists, or from the file given with `--config FILE`.
-Settings missing from the file use their defaults, so the file only needs the values you change.
+The file holds only the settings that differ from the defaults; `mazlog config set` writes it that way.
+A key that is not a setting is reported as a warning and ignored. An invalid value stops mazlog.
 
 ```bash
 mazlog config list                     # every setting: current value, default, description, source
@@ -88,7 +89,7 @@ mazlog config set rules.web_login_brute_force.threshold=10 rules.syslog_off_hour
 mazlog config set 'rules.syslog_unknown_ip_login.allowlist=["10.0.0.0/8","192.168.0.0/16"]'
 mazlog config set rules.web_scan_404.enabled=false
 mazlog config show                     # the effective settings as JSON
-mazlog config init                     # write every default to the file
+mazlog config init                     # create an empty config file
 ```
 
 Values can be written as JSON (numbers, `true`/`false`, lists) or as plain text. Invalid values are refused

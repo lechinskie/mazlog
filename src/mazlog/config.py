@@ -18,6 +18,7 @@ import copy
 import ipaddress
 import json
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -241,21 +242,51 @@ def validate(user: dict) -> dict:
     return out
 
 
+def unknown_keys(user: dict, prefix: str = "") -> list[str]:
+    """Dotted paths in a user config that are not settings."""
+    out = []
+    for key, value in user.items():
+        path = f"{prefix}{key}"
+        if path in FIELDS:
+            continue
+        if isinstance(value, dict) and any(p.startswith(path + ".") for p in FIELDS):
+            out += unknown_keys(value, path + ".")
+        else:
+            out.append(path)
+    return out
+
+
+def overrides(cfg: dict) -> dict:
+    """The settings of `cfg` whose value differs from the default."""
+    out: dict = {}
+    for f in SCHEMA:
+        value = _get(cfg, f.path, None)
+        if value is not None and value != f.default:
+            _set(out, f.path, value)
+    return out
+
+
 def load(path: str | Path | None = None, must_exist: bool = True) -> dict:
+    """Read a config file and merge it over the defaults. Unknown keys are reported on stderr and ignored."""
     p = Path(path) if path else Path(DEFAULT_CONFIG_FILE)
     if not p.exists():
         if path and must_exist:
             raise ConfigError(f"config file not found: {p}")
         return defaults()
     try:
-        return validate(json.loads(p.read_text()))
+        user = json.loads(p.read_text())
     except json.JSONDecodeError as e:
         raise ConfigError(f"{p}: invalid JSON ({e})") from None
+    cfg = validate(user)
+    for key in unknown_keys(user):
+        print(f"mazlog: warning: {p}: unknown setting '{key}' ignored", file=sys.stderr)
+    return cfg
 
 
 def save(cfg: dict, path: str | Path | None = None) -> Path:
+    """Write the settings that differ from the defaults."""
     p = Path(path) if path else Path(DEFAULT_CONFIG_FILE)
-    p.write_text(json.dumps(validate(cfg), indent=2) + "\n")
+    p.write_text(json.dumps(overrides(validate(cfg)), indent=2) + "\n")
     return p
 
 

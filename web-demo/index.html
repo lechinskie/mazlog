@@ -504,7 +504,11 @@ $("#cfg-defaults").addEventListener("click", () => {
   FORM = {}; for (const f of META.schema) setPath(FORM, f.path, clone(f.default));
   renderConfig(); markDirty(); toast("Defaults loaded into the form — press Save to keep them");
 });
-$("#cfg-export").addEventListener("click", () => download("mazlog.config.json", JSON.stringify(FORM, null, 2), "application/json"));
+$("#cfg-export").addEventListener("click", () => {
+  const changed = {};
+  for (const f of META.schema) { const v = getPath(FORM, f.path); if (JSON.stringify(v) !== JSON.stringify(f.default)) setPath(changed, f.path, v); }
+  download("mazlog.config.json", JSON.stringify(changed, null, 2), "application/json");
+});
 
 // ---------------------------------------------------------------- about
 function renderAbout() {

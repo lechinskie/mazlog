@@ -63,7 +63,7 @@ def cmd_config(args) -> int:
     action = args.action or "show"
     if action == "init":
         if target.exists() and not args.force:
-            print(f"mazlog: {target} already exists (use --force to overwrite with defaults)", file=sys.stderr)
+            print(f"mazlog: {target} already exists (--force resets it to the defaults)", file=sys.stderr)
             return 2
         print(f"wrote {config_mod.save(config_mod.defaults(), target)}")
         return 0
@@ -124,10 +124,10 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("config", help="show, describe or change settings",
                        description="show: effective settings as JSON. list [FILTER]: every setting with its "
                                    "description and source. get PATH. set PATH=VALUE ...: change and save. "
-                                   "init: write all defaults to the config file.")
+                                   "init: create a config file without overrides.")
     c.add_argument("action", nargs="?", choices=["show", "list", "get", "set", "init"])
     c.add_argument("items", nargs="*")
-    c.add_argument("--force", action="store_true", help="init: overwrite an existing file")
+    c.add_argument("--force", action="store_true", help="init: reset an existing file to the defaults")
     c.set_defaults(func=cmd_config)
 
     args = ap.parse_args(argv)
