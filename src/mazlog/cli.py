@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import __version__
 from . import config as config_mod
+from .formats import to_ecs, to_navigator
 from .governance import SEVERITY_ORDER
 from .report import to_json, to_text, with_min_level
 from .rules import RuleError
@@ -33,7 +34,7 @@ def cmd_analyze(args) -> int:
     from .pipeline import analyze_sync
 
     cfg = _load_cfg(args)
-    if [args.json].count("-") > 1:
+    if [args.json, args.ecs, args.navigator].count("-") > 1:
         print("mazlog: only one output can be written to standard output", file=sys.stderr)
         return 2
     if args.file == "-":
@@ -76,7 +77,11 @@ def cmd_analyze(args) -> int:
         return 2
     if args.min_level:
         rep = with_min_level(rep, args.min_level)
-    outputs = {"json": lambda: json.dumps(to_json(rep, trace=args.trace), indent=2, default=str) + "\n"}
+    outputs = {
+        "json": lambda: json.dumps(to_json(rep, trace=args.trace), indent=2, default=str) + "\n",
+        "ecs": lambda: "".join(json.dumps(doc) + "\n" for doc in to_ecs(rep, config_mod.RULES)),
+        "navigator": lambda: json.dumps(to_navigator(rep), indent=2) + "\n",
+    }
     targets = {name: getattr(args, name) for name in outputs if getattr(args, name)}
     if not args.quiet and "-" not in targets.values():
         print(to_text(rep, args.all), end="")
@@ -146,6 +151,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="override one setting for this run (repeatable), e.g. --set rules.web_scan_404.threshold=40")
     a.add_argument("--json", metavar="FILE", help="write the full report as JSON: incidents, findings, evidence "
                    "lines and the Verifier audit. With - it goes to standard output, replacing the terminal report")
+    a.add_argument("--ecs", metavar="FILE", help="write one JSON line per finding with Elastic Common Schema "
+                   "fields, for Elastic or OpenSearch (- for standard output)")
+    a.add_argument("--navigator", metavar="FILE", help="write a MITRE ATT&CK Navigator layer with the techniques "
+                   "found, scored by severity (- for standard output)")
     a.add_argument("--min-level", type=str.upper, choices=SEVERITY_ORDER, metavar="LEVEL",
                    help="show and write only findings of this severity or higher: LOW, MEDIUM, HIGH or CRITICAL")
     a.add_argument("--from", dest="time_from", metavar="TIME",
