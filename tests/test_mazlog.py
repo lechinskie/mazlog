@@ -11,7 +11,7 @@ from mazlog.agents import Agent, InputError, validate_input
 from mazlog.bus import REQUEST, Bus
 from mazlog.cli import main as cli
 from mazlog.pipeline import analyze_sync
-from mazlog.report import to_text
+from mazlog.report import to_json, to_text
 from scenarios import evaluate_dir, generate
 
 ORIG = ["line one", "Nov 17 02:10:05 web01 sshd[1]: Failed password for root from 1.2.3.4 port 1 ssh2"]
@@ -167,7 +167,7 @@ def test_ssh_incident_is_correlated(samples):
     rep = analyze_sync((samples / "ssh_compromise.log").read_text(), "ssh_compromise.log",
                        {"normalizer": {"default_year": 2026}})
     inc = rep["incidents"][0]
-    assert inc["incident_detected"] and inc["correlated"]
+    assert inc["incident_detected"]
     assert {"syslog_ssh_brute_force", "syslog_sudo_after_failures", "syslog_off_hours_login"} <= set(inc["rules"])
     assert {"T1110.001", "T1078", "T1548.003"} <= {m["id"] for m in inc["mitre"]}
     # the daytime CI login with the same account is not pulled in (outside the correlation window)
@@ -256,21 +256,47 @@ def test_config_changes_behaviour(samples):
 
 
 # ------------------------------------------------------------------ reports
-def test_terminal_report_centres_on_incidents(samples):
+def test_terminal_report_has_one_line_per_finding(samples):
     rep = analyze_sync((samples / "web_attack.log").read_text(), "web_attack.log", extra_findings=fabricated)
-    text = to_text(rep)
+    text = to_text({**rep, "narrative": "Written by the model.", "llm_error": "URLError"})
     inc, other = rep["incidents"][0], rep["incidents"][-1]
-    finding = inc["findings"][0]
-    line = finding["evidence"][0]
+    shown = [i for i in rep["incidents"] if i["incident_detected"]]
     assert text.startswith("web_attack.log: 1 incident(s) detected, ")
     assert f"{inc['id']}  {inc['severity']}  {inc['start_ts']} .. {inc['end_ts']}  192.0.2.77\n" in text
-    assert f"  {finding['rule']}: {finding['description']}\n" in text
-    assert "    lines 29, 32-35, 37-38\n" in text and f"    {line['line']}: {line['text']}\n" in text
+    for f in inc["findings"]:
+        assert f"  {f['rule']}: {f['description']}\n" in text
+        assert not any(e["text"] in text for e in f["evidence"])
     assert "Verifier rejected 2 finding(s): T-1, T-3\n" in text
-    assert rep["narrative"] is None and other["id"] not in text
+    # the header; per incident a blank line, its header and its findings; the Verifier's two lines
+    assert len(text.splitlines()) == 1 + sum(2 + len(i["findings"]) for i in shown) + 2
+    assert "Written by the model." not in text and "URLError" not in text and other["id"] not in text
     assert f"{other['id']}  {other['severity']}" in to_text(rep, show_all=True)
-    assert "markdown" not in rep and "recommend" not in json.dumps(rep).lower()
-    assert "Written by the model." in to_text({**rep, "narrative": "Written by the model."})
+
+
+def test_json_report_holds_no_internal_fields(samples):
+    rep = analyze_sync((samples / "web_attack.log").read_text(), "web_attack.log")
+    out = to_json(rep)
+    assert set(out) == {"generated_at", "narrative", "llm_error", "summary", "run", "incidents", "audit"}
+    assert set(out["run"]) == {"filename", "log_type", "lines", "start_ts", "end_ts", "run_id", "elapsed_s"}
+    assert set(out["summary"]) == {"findings_total", "verified", "corrected", "rejected", "incidents",
+                                   "incidents_detected", "events"}
+    inc = out["incidents"][0]
+    assert set(inc) == {"id", "severity", "confidence", "incident_detected", "rules", "entities", "mitre",
+                        "start_ts", "end_ts", "findings"}
+    assert not {"first_epoch", "last_epoch"} & set(inc["findings"][0])
+    assert inc["findings"][0]["evidence"] == rep["incidents"][0]["findings"][0]["evidence"]
+    assert "first_epoch" in rep["incidents"][0]["findings"][0] and "stages" in rep["run"]
+    assert "markdown" not in out and "recommend" not in json.dumps(out).lower()
+    full = to_json(rep, trace=True)
+    assert full["config"] == rep["config"] and full["trace"] == rep["trace"]
+    assert {k: v for k, v in full.items() if k not in ("config", "trace")} == out
+
+
+def test_observer_gets_the_trace_live_and_the_written_report(samples):
+    events = []
+    rep = analyze_sync((samples / "app_errors.log").read_text(), "app_errors.log", observer=events.append)
+    assert [e["message"] for e in events if e["type"] == "message"] == rep["trace"]
+    assert events[-1] == {"type": "report", "report": to_json(rep)}
 
 
 # ------------------------------------------------------------------ command line
@@ -279,7 +305,11 @@ def test_cli_analyze(samples, tmp_path, capsys):
     out = tmp_path / "r.json"
     assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "--json", str(out), "-q"]) == 0
     rep = json.loads(out.read_text())
-    assert rep["summary"]["incidents_detected"] >= 1 and "trace" in rep
+    assert rep["summary"]["incidents_detected"] >= 1 and "trace" not in rep and "config" not in rep
+    assert "stages" not in rep["run"] and "first_epoch" not in rep["incidents"][0]["findings"][0]
+    assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "--json", str(out), "-q", "--trace"]) == 0
+    rep = json.loads(out.read_text())
+    assert rep["config"]["normalizer"]["default_year"] == 2026 and rep["trace"][0]["sender"] == "coordinator"
     assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "-q", "--fail-on-incident"]) == 1
     benign = samples / "benign_auth.log"
     assert cli(["analyze", str(benign), "--set", "normalizer.default_year=2026", "-q", "--fail-on-incident"]) == 0

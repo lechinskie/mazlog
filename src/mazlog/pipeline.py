@@ -11,6 +11,7 @@ from . import config as config_mod
 from .agents import (AGENT_ORDER, AnomalyDetector, Coordinator, Normalizer, Relator, SignatureDetector,
                      Verifier, validate_input)
 from .bus import Bus, Observer
+from .report import to_json
 
 AGENT_INFO = {
     "coordinator": {"title": "1. Coordinator", "role": "Validates input, detects log type, splits into blocks, "
@@ -31,7 +32,10 @@ AGENT_INFO = {
 async def analyze(data: bytes | str, filename: str = "input.log", cfg: dict | None = None,
                   observer: Observer | None = None, delay_ms: int = 0,
                   timeout: float = 600, extra_findings=None) -> dict[str, Any]:
-    """Run one analysis.
+    """Run one analysis and return the report as the agents built it.
+
+    The returned report also holds what only mazlog itself needs (epoch times, per-stage counters, the
+    settings and the message trace); report.to_json() gives the report that is written to a file.
 
     observer        async/sync callable receiving every bus event (messages, agent states, report)
     delay_ms        artificial pause per message, for live visualisation
@@ -59,12 +63,12 @@ async def analyze(data: bytes | str, filename: str = "input.log", cfg: dict | No
         await asyncio.gather(*tasks, return_exceptions=True)
     elapsed = time.perf_counter() - t0
     norm = report["run"]["stages"].get("normalizer", {})
-    report["run"].update(run_id=run_id, elapsed_s=round(elapsed, 4), messages=len(bus.trace),
+    report["run"].update(run_id=run_id, elapsed_s=round(elapsed, 4),
                          start_ts=norm.get("first_ts"), end_ts=norm.get("last_ts"))
-    report["summary"].update(lines=report["run"]["lines"], events=norm.get("events", 0))
+    report["summary"]["events"] = norm.get("events", 0)
     report["config"] = cfg
     report["trace"] = bus.trace
-    await bus.emit({"type": "report", "report": report})
+    await bus.emit({"type": "report", "report": to_json(report)})
     return report
 
 

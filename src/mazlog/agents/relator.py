@@ -51,35 +51,32 @@ def _sev_max(fs: list[dict]) -> str:
     return max((f["severity"] for f in fs), key=g.SEVERITY_ORDER.index)
 
 
+def incident_of(findings: list[dict]) -> dict:
+    """One incident from the findings that belong together. The caller gives it an id."""
+    grp = sorted(findings, key=lambda f: (f["first_epoch"] if f["first_epoch"] is not None else float("inf"), f["id"]))
+    sev = _sev_max(grp)
+    audit_ok = all(f.get("audit", {}).get("status") != "FAIL" for f in grp)
+    epochs = [f["first_epoch"] for f in grp if f["first_epoch"] is not None] + \
+             [f["last_epoch"] for f in grp if f["last_epoch"] is not None]
+    return {
+        "severity": sev,
+        "confidence": max(f["confidence"] for f in grp),
+        "incident_detected": sev in ("HIGH", "CRITICAL") and audit_ok,
+        "rules": sorted({f["rule"] for f in grp}),
+        "entities": {"ips": sorted({x for f in grp for x in f["entities"]["ips"]}),
+                     "users": sorted({x for f in grp for x in f["entities"]["users"]})},
+        "mitre": [{"id": t, "name": g.MITRE.get(t, "")} for t in sorted({t for f in grp for t in f["mitre"]})],
+        "start": min(epochs) if epochs else None,
+        "end": max(epochs) if epochs else None,
+        "start_ts": next((f["first_ts"] for f in grp if f["first_ts"]), None),
+        "end_ts": max((f["last_ts"] for f in grp if f["last_ts"]), default=None,
+                      key=lambda s: s or ""),
+        "findings": grp,
+    }
+
+
 def build_incidents(findings: list[dict], cfg: dict) -> list[dict]:
-    incidents = []
-    for grp in correlate(findings, cfg["relator"]["correlation_window_s"]):
-        grp.sort(key=lambda f: (f["first_epoch"] if f["first_epoch"] is not None else float("inf"), f["id"]))
-        sev = _sev_max(grp)
-        rules = sorted({f["rule"] for f in grp})
-        agents = sorted({f["agent"] for f in grp})
-        audit_ok = all(f.get("audit", {}).get("status") != "FAIL" for f in grp)
-        epochs = [f["first_epoch"] for f in grp if f["first_epoch"] is not None] + \
-                 [f["last_epoch"] for f in grp if f["last_epoch"] is not None]
-        incidents.append({
-            "severity": sev,
-            "confidence": max(f["confidence"] for f in grp),
-            "incident_detected": sev in ("HIGH", "CRITICAL") and audit_ok,
-            "correlated": len(rules) > 1,
-            "rules": rules,
-            "agents": agents,
-            "categories": sorted({f["category"] for f in grp}),
-            "domains": sorted({f["domain"] for f in grp}),
-            "entities": {"ips": sorted({x for f in grp for x in f["entities"]["ips"]}),
-                         "users": sorted({x for f in grp for x in f["entities"]["users"]})},
-            "mitre": [{"id": t, "name": g.MITRE.get(t, "")} for t in sorted({t for f in grp for t in f["mitre"]})],
-            "start": min(epochs) if epochs else None,
-            "end": max(epochs) if epochs else None,
-            "start_ts": next((f["first_ts"] for f in grp if f["first_ts"]), None),
-            "end_ts": max((f["last_ts"] for f in grp if f["last_ts"]), default=None,
-                          key=lambda s: s or ""),
-            "findings": grp,
-        })
+    incidents = [incident_of(grp) for grp in correlate(findings, cfg["relator"]["correlation_window_s"])]
     # detected first, then severity, then how many different rules agree (correlation), then confidence
     incidents.sort(key=lambda i: (not i["incident_detected"], -g.SEVERITY_ORDER.index(i["severity"]),
                                   -len(i["rules"]), -i["confidence"], i["start"] or 0))

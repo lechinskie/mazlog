@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import __version__
 from . import config as config_mod
-from .report import to_text
+from .report import to_json, to_text
 from .rules import RuleError
 
 
@@ -55,7 +55,7 @@ def cmd_analyze(args) -> int:
     if not args.quiet:
         print(to_text(rep, args.all), end="")
     if args.json:
-        Path(args.json).write_text(json.dumps(rep, indent=2, default=str))
+        Path(args.json).write_text(json.dumps(to_json(rep, trace=args.trace), indent=2, default=str))
     return 1 if args.fail_on_incident and rep["summary"]["incidents_detected"] else 0
 
 
