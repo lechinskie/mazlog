@@ -305,9 +305,7 @@ def override(cfg: dict, assignment: str) -> dict:
     if not sep:
         raise ConfigError(f"expected PATH=VALUE, got '{assignment}'")
     if path not in FIELDS:
-        hint = [p for p in FIELDS if path.split(".")[-1] in p]
-        raise ConfigError(f"unknown setting '{path}'" + (f" (did you mean {', '.join(hint[:4])}?)" if hint else
-                                                         "; see `mazlog config list`"))
+        raise ConfigError(unknown_setting(path))
     raw = raw.strip()
     try:
         value = json.loads(raw)
@@ -322,6 +320,15 @@ def override(cfg: dict, assignment: str) -> dict:
 
 def get(cfg: dict, path: str) -> Any:
     return _get(cfg, path)
+
+
+def unknown_setting(path: str) -> str:
+    """The error for a setting that does not exist, with the closest names."""
+    import difflib
+
+    close = difflib.get_close_matches(path, FIELDS, n=3, cutoff=0.6)
+    close += [p for p in FIELDS if p not in close and path.split(".")[-1] in p][:3 - len(close)]
+    return f"unknown setting '{path}'" + (f" (did you mean {', '.join(close)}?)" if close else "")
 
 
 def schema_json() -> list[dict]:

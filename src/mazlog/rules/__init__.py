@@ -67,7 +67,7 @@ def parse_rule(path: Path) -> Rule:
         raise bad(f"invalid TOML ({e})") from None
     unknown = set(data) - set(_STRINGS) - set(_STRING_LISTS) - {"detection"}
     if unknown:
-        raise bad(f"unknown field(s): {', '.join(sorted(unknown))}")
+        raise bad(f"unknown {'field' if len(unknown) == 1 else 'fields'}: {', '.join(sorted(unknown))}")
     for key in _STRINGS:
         if not isinstance(data.get(key), str) or not data[key].strip():
             raise bad(f"'{key}' is required and must be a non-empty string")

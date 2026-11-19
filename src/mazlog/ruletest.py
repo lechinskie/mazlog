@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .pipeline import analyze_sync
+from .text import plural
 
 REPO_FIXTURES = Path("tests") / "rules"
 
@@ -50,5 +51,5 @@ def run_case(rule_id: str, log: Path) -> dict[str, Any]:
     report = analyze_sync(log.read_bytes(), log.name, cfg)
     got = expected(report, rule_id)
     if report["summary"]["rejected"]:
-        return {**case, "error": f"the Verifier rejected {report['summary']['rejected']} finding(s)"}
+        return {**case, "error": f"the Verifier rejected {plural(report['summary']['rejected'], 'finding')}"}
     return {**case, "passed": got == want, "expected": want, "got": got}

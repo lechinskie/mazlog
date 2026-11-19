@@ -10,6 +10,7 @@ from urllib.parse import unquote_plus
 
 from .. import governance as g
 from ..events import WebEvent
+from ..text import plural
 from .base import Bursts, Matcher, Param, RuleRun, detector, fallback_page_needs
 
 WINDOW_MAX = 86400
@@ -89,7 +90,7 @@ class url_payload(RuleRun):
                        g.SUSPICIOUS: "no evidence of success"}[tier]
             out.append(self.ctx.finding(
                 self.rule, category=cat, domain=g.SECURITY, tier=tier, mitre=self.rule.techniques, evs=evs,
-                description=f"{evs.n} request(s) from {ip} carrying {cat} payloads; HTTP {sorted(statuses)}: "
+                description=f"{plural(evs.n, 'request')} from {ip} carrying {cat} payloads; HTTP {sorted(statuses)}: "
                             f"{outcome}.",
                 ips=[ip], users=users))
         return out
@@ -132,7 +133,7 @@ class user_agent_substring(RuleRun):
         return [self.ctx.finding(
             self.rule, category="Scanning", domain=g.SECURITY, tier=g.SUSPICIOUS,
             mitre=["T1595.002"], evs=evs,
-            description=f"{evs.n} request(s) from {ip} with scanner User-Agent '{tool}'.",
+            description=f"{plural(evs.n, 'request')} from {ip} with scanner User-Agent '{tool}'.",
             ips=[ip]) for (ip, tool), evs in self.groups.items()]
 
 
@@ -172,7 +173,7 @@ class served_path_match(RuleRun):
             out.append(self.ctx.finding(
                 self.rule, category="Sensitive Data Exposure", domain=g.SECURITY, tier=g.CONFIRMED,
                 mitre=["T1552.001"], evs=evs,
-                description=f"{evs.n} successful download(s) of sensitive path(s) by {ip} "
+                description=f"{plural(evs.n, 'successful download')} of {plural(len(paths), 'sensitive path')} by {ip} "
                             f"({total / 1048576:.1f} MB): {', '.join(paths[:6])}"
                             + (f" (+{len(paths) - 6} more)" if len(paths) > 6 else "") + ".",
                 ips=[ip]))
@@ -235,7 +236,7 @@ class script_in_upload_dir(RuleRun):
         out = []
         for (ip, path), evs in self.groups.items():
             cmds = list(evs.info)
-            desc = f"{evs.n} successful request(s) by {ip} to the script {path}, which sits in an upload/static directory"
+            desc = f"{plural(evs.n, 'successful request')} by {ip} to the script {path}, which sits in an upload/static directory"
             if cmds:
                 desc += f"; decoded parameters: {'; '.join(c[:60] for c in cmds[:5])}" + (" ..." if len(cmds) > 5 else "")
             out.append(self.ctx.finding(
@@ -299,7 +300,7 @@ class response_size_outlier(RuleRun):
             out.append(self.ctx.finding(
                 self.rule, category="Large Data Transfer", domain=g.SECURITY, tier=g.SUSPICIOUS,
                 mitre=["T1213"], evs=evs,
-                description=f"{evs.n} response(s) of up to {biggest / 1048576:.1f} MB on {path} for {ip} "
+                description=f"{plural(evs.n, 'response')} of up to {biggest / 1048576:.1f} MB on {path} for {ip} "
                             f"(baseline {base[path] / 1024:.1f} KB, x{biggest / max(1, base[path]):.0f}).",
                 ips=[ip]))
         return out
@@ -370,9 +371,9 @@ class http_login_failure_burst(RuleRun):
                 self.rule, category="Brute Force", domain=g.SECURITY, tier=g.CONFIRMED if ok else g.CONTAINED,
                 mitre=["T1110", "T1078"] if ok else ["T1110"], evs=cl, extra_evidence=[first] if ok else [],
                 total=cl.n + ok,
-                description=f"{cl.n} refused web login(s) from {ip} on {', '.join(sorted(paths))} "
+                description=f"{plural(cl.n, 'refused web login')} from {ip} on {', '.join(sorted(paths))} "
                             f"(peak {cl.peak} in {win}s)"
-                            + (f", followed by {ok} successful login(s)." if ok else ", no success seen."),
+                            + (f", followed by {plural(ok, 'successful login')}." if ok else ", no success seen."),
                 ips=[ip]))
         return out
 
@@ -433,7 +434,7 @@ class http_5xx_by_path(RuleRun):
             clients, statuses = sorted(evs.info[0]), sorted(evs.info[1])
             out.append(self.ctx.finding(
                 self.rule, category="Server Error", domain=g.APPLICATION, tier=g.PARTIAL, mitre=[], evs=evs,
-                description=f"{evs.n} HTTP {statuses} response(s) on {path} "
-                            f"from {len(clients)} client(s): {', '.join(clients[:5])}"
+                description=f"{evs.n} HTTP {statuses} {'response' if evs.n == 1 else 'responses'} on {path} "
+                            f"from {plural(len(clients), 'client')}: {', '.join(clients[:5])}"
                             + (" ..." if len(clients) > 5 else "") + "."))
         return out

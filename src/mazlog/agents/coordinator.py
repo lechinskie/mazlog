@@ -14,6 +14,7 @@ from typing import Any
 from ..bus import FAILURE, REQUEST, INFORM, Message
 from ..parsers import detect_file_type
 from ..source import LogSource
+from ..text import plural
 from .base import AGENT_ORDER, COORDINATOR, NORMALIZER, VERIFIER, Agent
 
 PHASES = ("profile", "detect")
@@ -24,24 +25,30 @@ class InputError(ValueError):
     pass
 
 
+def accepted_name(filename: str, cfg: dict) -> bool:
+    """Whether a file of this name may be analyzed, by the allowed extensions."""
+    exts = [e.lower() for e in cfg["coordinator"]["allowed_extensions"]]
+    if not exts:
+        return True
+    suffixes = [s.lower() for s in PurePath(filename).suffixes]
+    # Many system logs have no extension (access_log, ssl_access_log, secure, messages) or only a
+    # rotation number (access_log.1); those are accepted and judged by content (binary check below).
+    return all(s[1:].isdigit() for s in suffixes) or any(s in exts for s in suffixes)
+
+
 def validate_input(data: bytes | str | os.PathLike, filename: str, cfg: dict) -> LogSource:
     """Check the input and return it as a scanned LogSource. `data` is the log itself, or the path of a file."""
     c = cfg["coordinator"]
     source = LogSource(data)
     if source.size == 0:
-        raise InputError("The log is empty.")
+        raise InputError("the log is empty")
     if source.size > c["max_file_mb"] * 1024 * 1024:
-        raise InputError(f"File is larger than {c['max_file_mb']} MB.")
-    exts = [e.lower() for e in c["allowed_extensions"]]
-    if exts and filename:
-        suffixes = [s.lower() for s in PurePath(filename).suffixes]
-        # Many system logs have no extension (access_log, ssl_access_log, secure, messages) or only a
-        # rotation number (access_log.1); those are accepted and judged by content (binary check below).
-        named_by_content = all(s[1:].isdigit() for s in suffixes)
-        if not named_by_content and not any(s in exts for s in suffixes):
-            raise InputError(f"Unsupported extension for '{filename}'. Accepted: {', '.join(exts)}")
+        raise InputError(f"the file is larger than {c['max_file_mb']:g} MB")
+    if filename and not accepted_name(filename, cfg):
+        exts = ", ".join(e.lower() for e in c["allowed_extensions"])
+        raise InputError(f"unsupported extension for '{filename}' (accepted: {exts})")
     if b"\x00" in source.start(8192):
-        raise InputError("The file looks binary, not a text log.")
+        raise InputError("the file looks binary, not a text log")
     source.scan()
     return source
 
@@ -81,7 +88,7 @@ class Coordinator(Agent):
                 i += 1
             await self.send(NORMALIZER, REQUEST, {"type": "end", "phase": phase, "chunks": chunks},
                             reply_with=f"{phase}-end")
-            await self.set_state("waiting", f"{chunks} block(s) dispatched, {phase} round")
+            await self.set_state("waiting", f"{plural(chunks, 'block')} dispatched, {phase} round")
 
     async def handle(self, msg: Message) -> None:
         c = msg.content

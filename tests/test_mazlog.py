@@ -273,12 +273,12 @@ def test_terminal_report_has_one_line_per_finding(samples):
     text = to_text(rep)
     inc, other = rep["incidents"][0], rep["incidents"][-1]
     shown = [i for i in rep["incidents"] if i["incident_detected"]]
-    assert text.startswith("web_attack.log: 1 incident(s) detected, ")
+    assert text.startswith("web_attack.log: 1 incident detected, ")
     assert f"{inc['id']}  {inc['severity']}  {inc['start_ts']} .. {inc['end_ts']}  192.0.2.77\n" in text
     for f in inc["findings"]:
         assert f"  {f['rule']}: {f['description']}\n" in text
         assert not any(e["text"] in text for e in f["evidence"])
-    assert "Verifier rejected 2 finding(s): T-1, T-3\n" in text
+    assert "Verifier rejected 2 findings: T-1, T-3\n" in text
     # the header; per incident a blank line, its header and its findings; the Verifier's two lines
     assert len(text.splitlines()) == 1 + sum(2 + len(i["findings"]) for i in shown) + 2
     assert other["id"] not in text
@@ -315,11 +315,11 @@ def test_observer_gets_the_trace_live_and_the_written_report(samples):
 def test_cli_analyze(samples, tmp_path, capsys):
     log = samples / "ssh_compromise.log"
     out = tmp_path / "r.json"
-    assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "--json", str(out), "-q"]) == 0
+    assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "--json", "-o", str(out)]) == 0
     rep = json.loads(out.read_text())
     assert rep["summary"]["incidents_detected"] >= 1 and "trace" not in rep and "config" not in rep
     assert "stages" not in rep["run"] and "first_epoch" not in rep["incidents"][0]["findings"][0]
-    assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "--json", str(out), "-q", "--trace"]) == 0
+    assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "--json", "-o", str(out), "--trace"]) == 0
     rep = json.loads(out.read_text())
     assert rep["config"]["normalizer"]["default_year"] == 2026 and rep["trace"][0]["sender"] == "coordinator"
     assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "-q", "--fail-on-incident"]) == 1

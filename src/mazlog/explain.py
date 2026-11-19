@@ -18,6 +18,7 @@ from .governance import audit_finding
 from .parsers import detect_line_type, parse_line
 from .profile import Profile
 from .rules import RuleSet, profile_spec
+from .text import plural
 
 
 def _ssh_failure_burst(ev: Event, p: dict) -> str | None:
@@ -36,7 +37,7 @@ def _sudo_after_failures(ev: Event, p: dict) -> str | None:
         return (f"a failed authentication; the rule needs {p['min_failures']} by one user, then a successful "
                 f"sudo within {p['window_s']}s")
     if ev.event_type == "sudo_success":
-        return (f"a successful sudo; the rule needs {p['min_failures']} failed authentication(s) by "
+        return (f"a successful sudo; the rule needs {plural(p['min_failures'], 'failed authentication')} by "
                 f"'{ev.user}' in the {p['window_s']}s before it")
     return None
 

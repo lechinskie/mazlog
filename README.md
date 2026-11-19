@@ -23,25 +23,32 @@ mazlog needs Python 3.11 or later and no other package.
 uv venv && uv pip install -e .        # or: python -m venv .venv && .venv/bin/pip install -e .
 ```
 
-## Analyze a log
+## Analyze logs
 
 ```bash
 mazlog analyze /var/log/auth.log
-mazlog analyze ssl_access_log --json report.json
-zcat access.log.2.gz | mazlog analyze - --name access.log
+mazlog analyze access.log.2.gz                     # gzip-compressed logs are read directly
+mazlog analyze /var/log/apache2/ auth.log          # several files; a directory means every log file in it
+mazlog analyze ssl_access_log --json -o report.json
+zcat access.log.*.gz | mazlog analyze - --name access.log
 ```
 
-Standard input is copied to a temporary file first, because the log is read more than once.
+- Each file is analyzed on its own; with several files, the terminal report ends with the total.
+- In a directory, mazlog takes the files whose extension is accepted (`coordinator.allowed_extensions`,
+  also when compressed with gzip), in every subdirectory, and skips hidden files.
+- Standard input is copied to a temporary file first, because the log is read more than once; a gzip file
+  is decompressed to one.
+- On a terminal, a progress line shows on stderr while a large file is analyzed.
 
 Sample output:
 
 ```
-access.log: 1 incident(s) detected, 5 not detected (--all lists them)
+access.log: 1 incident detected, 5 not detected (--all lists them)
 
 INC-001  HIGH  2026-11-17T14:02:00+00:00 .. 2026-11-17T14:25:46+00:00  192.0.2.77
-  web_login_brute_force: 6 refused web login(s) from 192.0.2.77 on /api/auth/login (peak 6 in 60s), followed by 1 successful login(s).
-  web_sensitive_file: 2 successful download(s) of sensitive path(s) by 192.0.2.77 (94.2 MB): /.env, /storage/logs/laravel.log.
-  web_sql_injection: 2 request(s) from 192.0.2.77 carrying SQL Injection payloads; HTTP [200]: server answered with success.
+  web_login_brute_force: 6 refused web logins from 192.0.2.77 on /api/auth/login (peak 6 in 60s), followed by 1 successful login.
+  web_sensitive_file: 2 successful downloads of 2 sensitive paths by 192.0.2.77 (94.2 MB): /.env, /storage/logs/laravel.log.
+  web_sql_injection: 2 requests from 192.0.2.77 carrying SQL Injection payloads; HTTP [200]: server answered with success.
   ...
 ```
 
@@ -53,41 +60,55 @@ INC-001  HIGH  2026-11-17T14:02:00+00:00 .. 2026-11-17T14:25:46+00:00  192.0.2.7
 
 | Option | Effect |
 |---|---|
-| `--json FILE` | write the full report as JSON |
-| `--ecs FILE` | write one JSON line per finding, with Elastic Common Schema fields |
-| `--navigator FILE` | write a MITRE ATT&CK Navigator layer |
+| `--json`, `--ecs`, `--navigator` | print that format instead of the terminal report (one of them) |
+| `-o FILE`, `--output FILE` | write what would be printed to FILE instead |
 | `--min-level LEVEL` | show and write only findings of this severity or higher: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` |
 | `--from TIME`, `--to TIME` | analyze only the events inside this time window |
 | `--set PATH=VALUE` | override a setting for this run only (repeatable) |
-| `--all` | list every incident, not only detected ones |
-| `-q` | print nothing |
-| `--fail-on-incident` | exit with 1 when an incident is detected (for cron or CI) |
+| `--name NAME` | the file name to report, e.g. with standard input (one input only) |
+| `-a`, `--all` | list every incident, not only detected ones |
+| `-q`, `--quiet` | no terminal report and no progress line (use with the exit code) |
+| `--fail-on LEVEL` | exit with 1 when an incident of this severity or higher is detected (for cron or CI) |
+| `--fail-on-incident` | exit with 1 when any incident is detected (same as `--fail-on LOW`) |
 | `--trace` | print every agent message to stderr, and add the messages and the settings to the JSON report |
+
+Options common to every command, before or after it:
+
+| Option | Effect |
+|---|---|
+| `--config FILE` | the configuration file (see [Configure](#configure)) |
+| `--color WHEN` | `auto` (default: colours on a terminal, unless `NO_COLOR` is set or `TERM=dumb`), `always` or `never` |
+| `-h`, `--help` | the command's options and examples |
 
 Exit codes:
 - 0: the command finished;
-- 1: an incident was detected (only with `--fail-on-incident`), or a case of `mazlog rules test` failed;
-- 2: bad input or configuration.
+- 1: an incident at or above `--fail-on` was detected, or a case of `mazlog rules test` failed;
+- 2: bad input or configuration. With several files, a file that cannot be read is reported and skipped,
+  the others are analyzed, and the exit code is 2.
+
+Errors go to stderr as `mazlog: error: ...`, followed by a `hint:` line when there is a likely fix (such as a
+close command, rule or setting name).
 
 Example for a nightly job:
 
 ```bash
-mazlog analyze /var/log/auth.log --json /srv/reports/auth-$(date +%F).json --fail-on-incident > /tmp/mazlog.txt \
+mazlog analyze /var/log/auth.log --json -o /srv/reports/auth-$(date +%F).json
+mazlog analyze /var/log/auth.log --fail-on HIGH > /tmp/mazlog.txt \
   || mail -s "mazlog: incident on $(hostname)" secops@example.org < /tmp/mazlog.txt
 ```
 
 ### Output formats
 
-`FILE` can be `-` in one of the three options: that output goes to standard output and the terminal report
-is not printed.
+With several files, `--json` gives `{"summary": ..., "reports": [...]}`: the totals, then the report of each
+file as described below. The ECS lines of all files follow each other, and one Navigator layer covers them all.
 
-- `--json FILE`: the full report.
+- `--json`: the full report.
   - `run`: file name, log type, line count, time of the first and last event, and the filters used.
   - `summary`: counts of events, findings, incidents and Verifier outcomes.
   - `incidents`: each with its findings, and each finding with its evidence lines (line number and text).
   - `audit`: what the Verifier checked and changed for every finding.
   - `config`, `trace`: the settings in effect and the messages the agents exchanged, only with `--trace`.
-- `--ecs FILE`: one JSON object per line and per finding, for Elastic or OpenSearch.
+- `--ecs`: one JSON object per line and per finding, for Elastic or OpenSearch.
   - `@timestamp`, `event.start`, `event.end`: first and last event of the finding.
   - `event.kind` is `alert`; `event.severity` is 1 (LOW) to 4 (CRITICAL).
   - `rule.id`, `rule.name`, `message`, `log.file.path`.
@@ -96,21 +117,22 @@ is not printed.
   - `source.ip` and `user.name` when the finding has exactly one; `related.ip` and `related.user` list all.
   - `url.path` when every evidence line requests the same path.
   - `mazlog.incident_id`, `mazlog.incident_detected`, `mazlog.finding_id`, `mazlog.tier`, `mazlog.confidence`.
-- `--navigator FILE`: a layer for the [ATT&CK Navigator](https://mitre-attack.github.io/attack-navigator/)
+- `--navigator`: a layer for the [ATT&CK Navigator](https://mitre-attack.github.io/attack-navigator/)
   (layer format 4.5, domain `enterprise-attack`). Each technique found is scored by the highest severity of
   its findings, 1 (LOW) to 4 (CRITICAL), and its comment names the rules.
 
 ```bash
-mazlog analyze access.log -q --ecs findings.ndjson --navigator layer.json
-mazlog analyze access.log --min-level HIGH --ecs -        # ECS lines on standard output
+mazlog analyze access.log --ecs -o findings.ndjson
+mazlog analyze access.log --navigator -o layer.json
+mazlog analyze access.log --min-level HIGH --ecs          # ECS lines on standard output
 ```
 
 ### Filters
 
 - `--min-level LEVEL` removes the findings below that severity, and the incidents left without a finding,
   from the terminal report and from every written file. An incident that loses findings keeps its id.
-  The `audit` section of the JSON report still covers every finding. `--fail-on-incident` counts only the
-  incidents that remain.
+  The `audit` section of the JSON report still covers every finding. `--fail-on` counts only the incidents
+  that remain.
 - `--from TIME` and `--to TIME` restrict the analysis to the events inside the window; both bounds are
   inclusive. Events outside it are not analyzed at all, so thresholds and statistics see only the window.
   - `TIME` is ISO 8601: `2026-11-17`, `2026-11-17T14:00` or `2026-11-17T14:00:00+01:00`. A date alone means
@@ -125,7 +147,7 @@ mazlog analyze access.log --min-level HIGH --ecs -        # ECS lines on standar
 ## Explain a line
 
 `mazlog explain` shows how mazlog reads single lines: the log type, the fields parsed from the line, and
-the rules of that log type. Give the lines as arguments, with `--file FILE`, or on standard input.
+the rules of that log type. Give the lines as arguments, with `-i FILE` (`--input`), or on standard input.
 
 ```
 $ mazlog explain 'Nov 17 02:10:05 web01 sshd[4242]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2'
@@ -159,13 +181,13 @@ A key that is not a setting is named in a warning and ignored. An invalid value 
 
 ```bash
 mazlog config list                     # every setting: value, default if changed, description
-mazlog config list brute_force         # filter
+mazlog config list brute_force         # filter; --json for scripts
 mazlog config get rules.web_login_brute_force.threshold
 mazlog config set rules.web_login_brute_force.threshold=10 rules.syslog_off_hours_login.start=07:00
 mazlog config set 'rules.syslog_unknown_ip_login.allowlist=["10.0.0.0/8","192.168.0.0/16"]'
 mazlog config set rules.web_scan_404.enabled=false
 mazlog config show                     # all settings in effect, as JSON
-mazlog config init                     # create an empty config file
+mazlog config init                     # create an empty config file (-f resets an existing one)
 ```
 
 Values can be written as JSON (numbers, `true`/`false`, lists) or as plain text. Invalid values are refused
@@ -195,6 +217,7 @@ Every detection is a rule with a stable id. Each finding in a report names its r
 ```bash
 mazlog rules list                      # id, title, level, enabled, ATT&CK tags
 mazlog rules list brute_force          # filter on any column
+mazlog rules list --min-level HIGH     # rules of this level or higher; --json for scripts
 mazlog rules show web_sql_injection    # the rule file and the rule's settings in effect
 mazlog rules test                      # run the fixtures of every rule
 mazlog rules test web_sql_injection    # of one rule
@@ -303,7 +326,7 @@ rules.d/web_template_injection/expression.json
 $ mazlog rules test web_template_injection
 web_template_injection  (rules.d/web_template_injection)
   pass  expression
-1 case(s) for 1 rule(s): 1 passed, 0 failed
+1 case for 1 rule: 1 passed, 0 failed
 ```
 
 ## How it works
@@ -342,7 +365,7 @@ for inc in report["incidents"]:
 The log is a `Path`, or its content as `bytes` or `str`.
 
 `analyze()`, the async version, also accepts an `observer` callback that receives every agent message as it
-is sent. `mazlog.report.to_json(report)` gives the report as `--json` writes it. To use your own rules from Python, call `mazlog.config.use_rules("rules.d")` first.
+is sent. `mazlog.report.to_json(report)` gives the report as `--json` prints it. To use your own rules from Python, call `mazlog.config.use_rules("rules.d")` first.
 
 ### Confidence and detection
 

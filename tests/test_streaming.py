@@ -264,7 +264,7 @@ def test_cli_reads_standard_input_through_a_temporary_file(samples, tmp_path, mo
     out = tmp_path / "r.json"
     monkeypatch.setattr(sys, "stdin", type("Stdin", (), {"buffer": io.BytesIO(data)})())
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-    assert cli(["analyze", "-", "--name", "auth.log", "--set", "normalizer.default_year=2026", "--json", str(out), "-q"]) == 0
+    assert cli(["analyze", "-", "--name", "auth.log", "--set", "normalizer.default_year=2026", "--json", "-o", str(out)]) == 0
     report = json.loads(out.read_text())
     assert report["run"]["filename"] == "auth.log" and report["summary"]["incidents_detected"] >= 1
     assert report["run"]["lines"] == len(data.splitlines())

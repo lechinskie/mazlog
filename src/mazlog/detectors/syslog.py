@@ -7,6 +7,7 @@ from collections import deque
 
 from .. import governance as g
 from ..events import Event
+from ..text import plural
 from .base import Bursts, Param, RuleRun, detector, message_template
 
 WINDOW_MAX = 86400
@@ -124,8 +125,8 @@ class sudo_after_failures(RuleRun):
                 category="Privilege Escalation", domain=g.SECURITY,
                 tier=g.CONFIRMED, mitre=["T1548.003"], evs=prior[-(cap - 1):] if cap > 1 else [],
                 extra_evidence=[e], total=len(prior) + 1,
-                description=f"User '{u}' ran sudo as '{e.target_user}' ({e.command}) after {count} failed "
-                            f"authentication(s) in the previous {win}s.",
+                description=f"User '{u}' ran sudo as '{e.target_user}' ({e.command}) after "
+                            f"{plural(count, 'failed authentication')} in the previous {win}s.",
                 ips={x.source_ip for x in prior}, users=[u]))
         self.waiting.clear()
 
@@ -218,7 +219,7 @@ class service_account_session(RuleRun):
             how = "ran sudo as" if e.event_type == "sudo_success" else "switched (su) to"
             desc = f"Service account '{actor}' {how} '{target}'"
             if follow.n:
-                desc += (f"; then '{target}' ran {follow.n} sudo command(s) as "
+                desc += (f"; then '{target}' ran {plural(follow.n, 'sudo command')} as "
                          f"{sorted(s.targets)}: " + "; ".join(c[:60] for c in s.commands))
             evs = self.ctx.group()
             for x in s.same:
@@ -274,7 +275,7 @@ class login_outside_hours(_Logins):
         return [self.ctx.finding(
             self.rule, category="Out-of-hours Access", domain=g.SECURITY, tier=g.SUSPICIOUS,
             mitre=["T1078"], evs=evs,
-            description=f"{evs.n} successful login(s) as '{u}' from {ip} outside business hours "
+            description=f"{plural(evs.n, 'successful login')} as '{u}' from {ip} outside business hours "
                         f"({p['start']}-{p['end']}, days {p['weekdays']}).",
             ips=[ip], users=[u]) for (u, ip), evs in self.groups.items()]
 
@@ -306,7 +307,7 @@ class login_outside_allowlist(_Logins):
         return [self.ctx.finding(
             self.rule, category="Unknown Source", domain=g.SECURITY, tier=g.SUSPICIOUS,
             mitre=["T1078"], evs=evs,
-            description=f"{evs.n} successful login(s) as '{u}' from {ip}, which is not in the allowlist.",
+            description=f"{plural(evs.n, 'successful login')} as '{u}' from {ip}, which is not in the allowlist.",
             ips=[ip], users=[u]) for (u, ip), evs in self.groups.items()]
 
 

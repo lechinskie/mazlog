@@ -149,3 +149,27 @@ class LogSource:
         if self._file is not None:
             self._file.close()
             self._file = None
+
+
+def is_gzip(path: os.PathLike) -> bool:
+    """True if the file starts with the gzip magic number."""
+    with open(path, "rb") as fh:
+        return fh.read(2) == b"\x1f\x8b"
+
+
+def gunzip(path: os.PathLike, target: os.PathLike, max_bytes: int) -> None:
+    """Decompress the gzip file `path` into `target`. Raises ValueError when the result would exceed
+    `max_bytes` or the file is not valid gzip."""
+    import gzip
+    import zlib
+
+    written = 0
+    try:
+        with gzip.open(path, "rb") as src, open(target, "wb") as dst:
+            while chunk := src.read(PIECE * 16):
+                written += len(chunk)
+                if written > max_bytes:
+                    raise ValueError(f"the decompressed log is larger than {max_bytes // 1048576} MB")
+                dst.write(chunk)
+    except (OSError, EOFError, zlib.error) as err:
+        raise ValueError(f"not a valid gzip file ({err})") from None

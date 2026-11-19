@@ -53,7 +53,7 @@ def test_valid_rule_file(tmp_path):
     (lambda s: s.replace('logsource = "web"', 'logsource = "dns"'), "logsource must be one of"),
     (lambda s: s.replace('"attack.t1595.003"', '"T1595.003"'), "tag 'T1595.003'"),
     (lambda s: re.sub(r"references = \[.*?\]", 'references = "Le"', s, flags=re.S), "'references' must be a list of strings"),
-    (lambda s: 'owner = "me"\n' + s, "unknown field(s): owner"),
+    (lambda s: 'owner = "me"\n' + s, "unknown field: owner"),
     (lambda s: s.replace('detector = "http_404_burst"', 'detector = "nope"'), "unknown detector 'nope'"),
     (lambda s: s.replace("window_s = 60\n", ""), "missing: window_s"),
     (lambda s: s + "burst = 3\n", "unknown: burst"),
@@ -146,7 +146,7 @@ def test_cli_reads_rules_d_next_to_the_config(rules_d, capsys):
     log = rules_d.parent / "access.log"
     log.write_text(SSTI_LOG)
     assert cli(["--config", str(cfg), "analyze", str(log), "--fail-on-incident"]) == 1
-    assert "web_template_injection: 1 request(s) from 192.0.2.9 carrying Template Injection payloads" in capsys.readouterr().out
+    assert "web_template_injection: 1 request from 192.0.2.9 carrying Template Injection payloads" in capsys.readouterr().out
 
 
 # ------------------------------------------------------------------ one fixture directory per rule

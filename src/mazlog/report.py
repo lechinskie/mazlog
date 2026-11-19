@@ -6,6 +6,14 @@ from typing import Any
 
 from .agents.relator import incident_of
 from .governance import SEVERITY_ORDER
+from .text import plural
+
+SEVERITY_COLOR = {"LOW": "36", "MEDIUM": "33", "HIGH": "31", "CRITICAL": "1;31"}
+
+
+def paint(text: str, code: str, color: bool) -> str:
+    """`text` in an ANSI colour (e.g. "31" red, "1" bold, "2" dim) when `color` is true."""
+    return f"\033[{code}m{text}\033[0m" if color and code else text
 
 _RUN_INTERNAL = ("chunks", "chunk_size", "stages")
 _INCIDENT_INTERNAL = ("start", "end")
@@ -58,11 +66,12 @@ def _window(start: str | None, end: str | None) -> str:
     return start if not end or end == start else f"{start} .. {end}"
 
 
-def to_text(rep: dict, show_all: bool = False) -> str:
-    """Detected incidents (every incident with `show_all`), one line per finding. Evidence is in the JSON report."""
+def to_text(rep: dict, show_all: bool = False, color: bool = False) -> str:
+    """Detected incidents (every incident with `show_all`), one line per finding. Evidence is in the JSON report.
+    With `color`, severities and incident ids carry ANSI colours."""
     s = rep["summary"]
     hidden = 0 if show_all else s["incidents"] - s["incidents_detected"]
-    out = [f"{rep['run']['filename']}: {s['incidents_detected']} incident(s) detected"
+    out = [f"{paint(rep['run']['filename'], '1', color)}: {plural(s['incidents_detected'], 'incident')} detected"
            + (f", {hidden} not detected (--all lists them)" if hidden else "")]
     if _filters(rep["run"]):
         out.append(f"Filters: {_filters(rep['run'])}")
@@ -70,10 +79,24 @@ def to_text(rep: dict, show_all: bool = False) -> str:
         if not (show_all or inc["incident_detected"]):
             continue
         who = ", ".join(inc["entities"]["ips"] + inc["entities"]["users"]) or "-"
-        state = "" if inc["incident_detected"] else "  not detected"
-        out += ["", f"{inc['id']}  {inc['severity']}  {_window(inc['start_ts'], inc['end_ts'])}  {who}{state}"]
+        state = "" if inc["incident_detected"] else paint("  not detected", "2", color)
+        sev = paint(inc["severity"], SEVERITY_COLOR.get(inc["severity"], ""), color)
+        out += ["", f"{paint(inc['id'], '1', color)}  {sev}  {_window(inc['start_ts'], inc['end_ts'])}  {who}{state}"]
         out += [f"  {f['rule']}: {f['description']}" for f in inc["findings"]]
     rejected = [a["finding_id"] for a in rep["audit"] if a["status"] == "FAIL"]
     if rejected:
-        out += ["", f"Verifier rejected {len(rejected)} finding(s): {', '.join(rejected)}"]
+        out += ["", f"Verifier rejected {plural(len(rejected), 'finding')}: {', '.join(rejected)}"]
     return "\n".join(out) + "\n"
+
+
+def total_text(reports: list[dict]) -> str:
+    """The closing line of a run over several files."""
+    detected = sum(r["summary"]["incidents_detected"] for r in reports)
+    return f"Total: {plural(detected, 'incident')} detected in {plural(len(reports), 'file')}\n"
+
+
+def combined_json(reports: list[dict]) -> dict[str, Any]:
+    """The JSON report of a run over several files: totals, then each file's report (see to_json)."""
+    keys = ("findings_total", "verified", "corrected", "rejected", "incidents", "incidents_detected")
+    summary = {"files": len(reports), **{k: sum(r["summary"].get(k, 0) for r in reports) for k in keys}}
+    return {"summary": summary, "reports": reports}

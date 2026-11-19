@@ -90,11 +90,13 @@ def to_ecs(rep: dict, rules: dict) -> list[dict[str, Any]]:
     return docs
 
 
-def to_navigator(rep: dict) -> dict[str, Any]:
-    """An ATT&CK Navigator layer: each technique found, scored by the highest severity of its findings."""
+def to_navigator(rep: dict | list[dict]) -> dict[str, Any]:
+    """An ATT&CK Navigator layer: each technique found, scored by the highest severity of its findings.
+    Given several reports (one per file), one layer covers them all."""
+    reps = rep if isinstance(rep, list) else [rep]
     score: dict[str, int] = {}
     rule_ids: dict[str, set[str]] = {}
-    for inc in rep["incidents"]:
+    for inc in (i for r in reps for i in r["incidents"]):
         for f in inc["findings"]:
             for t in f["mitre"]:
                 score[t] = max(score.get(t, 0), SEVERITY_NUMBER[f["severity"]])
@@ -108,13 +110,15 @@ def to_navigator(rep: dict) -> dict[str, Any]:
         if t in parents:
             entry["showSubtechniques"] = True
         techniques.append(entry)
-    run = rep["run"]
-    period = f", {run['start_ts']} to {run['end_ts']}" if run.get("start_ts") else ""
+    starts = [r["run"]["start_ts"] for r in reps if r["run"].get("start_ts")]
+    ends = [r["run"]["end_ts"] for r in reps if r["run"].get("end_ts")]
+    period = f", {min(starts)} to {max(ends)}" if starts and ends else ""
+    files = ", ".join(r["run"]["filename"] for r in reps)
     return {
-        "name": f"mazlog: {run['filename']}",
+        "name": f"mazlog: {files if len(reps) == 1 else f'{len(reps)} files'}",
         "versions": NAVIGATOR_VERSIONS,
         "domain": "enterprise-attack",
-        "description": f"Techniques found by mazlog in {run['filename']}{period}. "
+        "description": f"Techniques found by mazlog in {files}{period}. "
                        "Score: highest severity of the findings, 1 = LOW, 2 = MEDIUM, 3 = HIGH, 4 = CRITICAL.",
         "techniques": techniques,
         "gradient": {"colors": ["#ffe766", "#ff6666"], "minValue": 1, "maxValue": 4},

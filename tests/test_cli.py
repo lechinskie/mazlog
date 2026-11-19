@@ -31,8 +31,8 @@ def findings_of(report: dict) -> list[dict]:
 
 
 def run_json(capsys, *argv) -> dict:
-    """Run `mazlog analyze ... --json -` and return the report it prints."""
-    assert cli(["analyze", *map(str, argv), "--json", "-"]) == 0
+    """Run `mazlog analyze ... --json` and return the report it prints."""
+    assert cli(["analyze", *map(str, argv), "--json"]) == 0
     return json.loads(capsys.readouterr().out)
 
 
@@ -53,15 +53,15 @@ def test_min_level_filters_findings_and_incidents(samples, capsys):
 
     assert cli(["analyze", str(log), "--all", "--min-level", "HIGH"]) == 0
     text = capsys.readouterr().out
-    assert text.startswith("web_attack.log: 1 incident(s) detected\nFilters: findings at or above HIGH\n")
+    assert text.startswith("web_attack.log: 1 incident detected\nFilters: findings at or above HIGH\n")
     assert "web_sql_injection" in text and "web_error_burst" not in text and "INC-002" not in text
 
     assert cli(["analyze", str(log), "-q", "--min-level", "CRITICAL", "--fail-on-incident"]) == 0
     assert cli(["analyze", str(log), "-q", "--min-level", "HIGH", "--fail-on-incident"]) == 1
-    with pytest.raises(SystemExit) as err:
-        cli(["analyze", str(log), "--min-level", "urgent"])
-    assert err.value.code == 2
-    capsys.readouterr()
+    assert cli(["analyze", str(log), "-q", "--min-level", "HIGH", "--fail-on", "critical"]) == 0
+    assert cli(["analyze", str(log), "-q", "--fail-on", "high"]) == 1
+    assert cli(["analyze", str(log), "--min-level", "urgent"]) == 2
+    assert "invalid choice: 'URGENT'" in capsys.readouterr().err
 
 
 def test_from_and_to_restrict_the_events_analyzed(samples, capsys):
@@ -126,7 +126,7 @@ def test_window_keeps_the_log_type_of_the_whole_log():
 # ------------------------------------------------------------------ output formats
 def test_ecs_lines(samples, tmp_path, capsys):
     out = tmp_path / "findings.ndjson"
-    assert cli(["analyze", str(samples / "web_attack.log"), "-q", "--ecs", str(out)]) == 0
+    assert cli(["analyze", str(samples / "web_attack.log"), "--ecs", "-o", str(out)]) == 0
     docs = [json.loads(line) for line in out.read_text().splitlines()]
     report = analyze_sync((samples / "web_attack.log").read_bytes(), "web_attack.log")
     assert len(docs) == len(findings_of(report)) == report["summary"]["findings_total"]
@@ -136,7 +136,7 @@ def test_ecs_lines(samples, tmp_path, capsys):
         "ecs": {"version": "8.11.0"},
         "event": {"kind": "alert", "category": ["web", "intrusion_detection"], "provider": "mazlog", "severity": 3,
                   "start": sqli["event"]["start"], "end": sqli["event"]["end"]},
-        "message": "2 request(s) from 192.0.2.77 carrying SQL Injection payloads; HTTP [200]: server answered "
+        "message": "2 requests from 192.0.2.77 carrying SQL Injection payloads; HTTP [200]: server answered "
                    "with success.",
         "rule": {"id": "web_sql_injection", "name": "Web SQL injection"},
         "threat": {"framework": "MITRE ATT&CK", "technique": {
@@ -155,10 +155,10 @@ def test_ecs_lines(samples, tmp_path, capsys):
         assert d["log"]["file"]["path"] == "web_attack.log" and d["mazlog"]["incident_id"].startswith("INC-")
         assert ("threat" in d) == (not d["rule"]["id"].startswith(("any_", "web_server_error")))
 
-    assert cli(["analyze", str(samples / "benign_auth.log"), "--ecs", "-", "--set", "normalizer.default_year=2026"]) == 0
+    assert cli(["analyze", str(samples / "benign_auth.log"), "--ecs", "--set", "normalizer.default_year=2026"]) == 0
     assert capsys.readouterr().out == ""
-    assert cli(["analyze", str(samples / "web_attack.log"), "--ecs", "-", "--json", "-"]) == 2
-    assert "only one output" in capsys.readouterr().err
+    assert cli(["analyze", str(samples / "web_attack.log"), "--ecs", "--json"]) == 2
+    assert "not allowed with argument" in capsys.readouterr().err
 
 
 def test_ecs_separates_techniques_and_sub_techniques(samples):
@@ -182,7 +182,7 @@ def test_ecs_separates_techniques_and_sub_techniques(samples):
 def test_navigator_layer(samples, tmp_path, capsys):
     out = tmp_path / "layer.json"
     assert cli(["analyze", str(samples / "ssh_compromise.log"), "--set", "normalizer.default_year=2026", "-q",
-                "--navigator", str(out)]) == 0
+                "--navigator", "-o", str(out)]) == 0
     layer = json.loads(out.read_text())
     assert set(layer) == {"name", "versions", "domain", "description", "techniques", "gradient"}
     assert layer["domain"] == "enterprise-attack" and layer["name"] == "mazlog: ssh_compromise.log"
@@ -202,7 +202,7 @@ def test_navigator_layer(samples, tmp_path, capsys):
     found = {t for f in findings_of(report) for t in f["mitre"]}
     assert {t["techniqueID"] for t in to_navigator(report)["techniques"] if "score" in t} == found
 
-    assert cli(["analyze", str(samples / "web_attack.log"), "--navigator", "-", "--min-level", "HIGH"]) == 0
+    assert cli(["analyze", str(samples / "web_attack.log"), "--navigator", "--min-level", "HIGH"]) == 0
     high = json.loads(capsys.readouterr().out)
     assert {t["techniqueID"] for t in high["techniques"]} == {"T1078", "T1110", "T1190", "T1552", "T1552.001"}
 
@@ -242,9 +242,9 @@ def test_explain_web_sqli_line(capsys):
                           "  time: 2026-11-17T14:10:00+00:00\n  source_ip: 192.0.2.77\n"
                           "  method: GET\n  path: /products?id=1%27%20OR%201=1--\n  status: 200\n  size: 5120\n"
                           "  user_agent: sqlmap/1.7.2\n  rules:\n")
-    assert ("    web_sql_injection: match, CONFIRMED, HIGH: 1 request(s) from 192.0.2.77 carrying SQL Injection "
+    assert ("    web_sql_injection: match, CONFIRMED, HIGH: 1 request from 192.0.2.77 carrying SQL Injection "
             "payloads; HTTP [200]: server answered with success.\n") in out
-    assert "    web_scanner_user_agent: match, SUSPICIOUS, MEDIUM: 1 request(s) from 192.0.2.77 with scanner" in out
+    assert "    web_scanner_user_agent: match, SUSPICIOUS, MEDIUM: 1 request from 192.0.2.77 with scanner" in out
     assert "    web_large_response: needs more events: a 2xx response; the rule compares its size" in out
     (silent,) = [line for line in out.splitlines() if line.startswith("    no match: ")]
     assert "web_path_traversal" in silent and "web_scan_404" in silent and "web_sql_injection" not in silent
@@ -258,14 +258,14 @@ def test_explain_several_lines_from_a_file_or_stdin(tmp_path, capsys, monkeypatc
              "not a log line"]
     path = tmp_path / "few.log"
     path.write_text("\n".join(lines) + "\n")
-    out = explained(capsys, "--file", str(path), "--set", "normalizer.default_year=2026")
+    out = explained(capsys, "--input", str(path), "--set", "normalizer.default_year=2026")
     blocks = out.split("\n\n")
     assert [b.splitlines()[0] for b in blocks] == [f"line {n}: {raw}" for n, raw in
                                                   enumerate([x for x in lines if x], 1)]
     assert "    app_exception: match, EXPLICIT, HIGH: 1x ERROR: payment failed" in blocks[0]
     assert blocks[1].endswith("  rules: none of its own; it is reported with the error on line 1")
     assert blocks[2].endswith("  not analyzed: DEBUG lines are dropped (normalizer.drop_debug)")
-    assert "    syslog_off_hours_login: match, SUSPICIOUS, MEDIUM: 1 successful login(s) as 'deploy'" in blocks[3]
+    assert "    syslog_off_hours_login: match, SUSPICIOUS, MEDIUM: 1 successful login as 'deploy'" in blocks[3]
     assert "    syslog_ssh_brute_force: needs more events: a successful login; the rule needs 5 failed" in blocks[3]
     assert blocks[4] == "line 5: not a log line\n  log type: unknown\n  not parsed: no rule sees this line\n"
 
@@ -273,7 +273,7 @@ def test_explain_several_lines_from_a_file_or_stdin(tmp_path, capsys, monkeypatc
     assert explained(capsys).startswith(f"line 1: {SSH_FAILURE}\n  log type: syslog\n")
     monkeypatch.setattr("sys.stdin", __import__("io").StringIO(""))
     assert cli(["explain"]) == 2
-    assert cli(["explain", "--file", str(tmp_path / "missing.log")]) == 2
+    assert cli(["explain", "--input", str(tmp_path / "missing.log")]) == 2
     capsys.readouterr()
 
 
@@ -320,14 +320,14 @@ def test_rules_list(workdir, capsys):
     assert rows[0].split() == ["ID", "TITLE", "LEVEL", "ENABLED", "ATT&CK"]
     assert [r.split()[0] for r in rows[1:]] == sorted(C.RULES)
     (row,) = [r for r in rows if r.startswith("syslog_ssh_brute_force ")]
-    assert re.split(r"\s{2,}", row) == ["syslog_ssh_brute_force", "SSH brute force", "high", "yes",
+    assert re.split(r"\s{2,}", row) == ["syslog_ssh_brute_force", "SSH brute force", "HIGH", "yes",
                                         "credential_access, T1110.001, initial_access, T1078"]
 
     (workdir / "mazlog.config.json").write_text('{"rules": {"web_scan_404": {"enabled": false}}}')
     assert cli(["rules", "list", "t1595"]) == 0
     rows = capsys.readouterr().out.splitlines()
     assert [r.split()[0] for r in rows] == ["ID", "web_scan_404", "web_scanner_user_agent"]
-    assert re.split(r"\s{2,}", rows[1])[2:4] == ["medium", "no"] and re.split(r"\s{2,}", rows[2])[3] == "yes"
+    assert re.split(r"\s{2,}", rows[1])[2:4] == ["MEDIUM", "no"] and re.split(r"\s{2,}", rows[2])[3] == "yes"
 
 
 def test_rules_show(workdir, capsys):
@@ -349,11 +349,11 @@ def test_rules_test_runs_the_repository_fixtures(monkeypatch, capsys):
     assert cli(["rules", "test", "web_sql_injection"]) == 0
     assert capsys.readouterr().out == ("web_sql_injection  (tests/rules/web_sql_injection)\n"
                                        "  pass  benign_queries\n  pass  outcomes\n"
-                                       "2 case(s) for 1 rule(s): 2 passed, 0 failed\n")
+                                       "2 cases for 1 rule: 2 passed, 0 failed\n")
     assert cli(["rules", "test"]) == 0
     out = capsys.readouterr().out
     cases = len(list(FIXTURES.glob("*/*.log")))
-    assert out.endswith(f"{cases} case(s) for {len(C.RULES)} rule(s): {cases} passed, 0 failed\n")
+    assert out.endswith(f"{cases} cases for {len(C.RULES)} rules: {cases} passed, 0 failed\n")
     assert "FAIL" not in out and out.count("  pass  ") == cases
 
 
@@ -368,7 +368,7 @@ def test_rules_test_reports_a_failing_case(workdir, capsys):
     out = capsys.readouterr().out
     assert "  FAIL  burst\n        expected: [{" in out and '"severity": "MEDIUM"' in out.split("got:")[1]
     assert "  FAIL  orphan\n        orphan.json is missing\n" in out and "  pass  slow_or_few\n" in out
-    assert out.endswith(f"3 case(s) for 1 rule(s): 1 passed, 2 failed; {len(C.RULES) - 1} rule(s) without fixtures\n")
+    assert out.endswith(f"3 cases for 1 rule: 1 passed, 2 failed; {len(C.RULES) - 1} rules without fixtures\n")
 
     assert cli(["rules", "test", "web_xss", "--fixtures", "fx"]) == 2
     assert "no fixtures found in fx/<rule-id>/" in capsys.readouterr().err
@@ -387,8 +387,93 @@ def test_rules_test_finds_the_fixtures_of_a_user_rule_next_to_it(workdir, capsys
     (workdir / "etc" / "mazlog.config.json").write_text("{}")
     config = str(workdir / "etc" / "mazlog.config.json")
     assert cli(["--config", config, "rules", "test", "web_template_injection"]) == 0
-    assert "  pass  expression\n1 case(s) for 1 rule(s): 1 passed, 0 failed\n" in capsys.readouterr().out
+    assert "  pass  expression\n1 case for 1 rule: 1 passed, 0 failed\n" in capsys.readouterr().out
     assert cli(["--config", config, "rules", "list", "template"]) == 0
-    assert "web_template_injection  Web template injection  high" in capsys.readouterr().out
+    assert "web_template_injection  Web template injection  HIGH" in capsys.readouterr().out
     assert cli(["--config", config, "rules", "show", "web_template_injection"]) == 0
     assert capsys.readouterr().out.startswith(f"# {rules_d / 'web_template_injection.toml'}\nid = ")
+
+
+# ------------------------------------------------------------------ several inputs, gzip, output files
+def test_analyze_several_files_a_directory_and_gzip(samples, tmp_path, capsys):
+    import gzip
+
+    logs = tmp_path / "logs"
+    (logs / "web").mkdir(parents=True)
+    shutil.copy(samples / "web_attack.log", logs / "web" / "access.log")
+    (logs / "auth.log.2.gz").write_bytes(gzip.compress((samples / "ssh_compromise.log").read_bytes()))
+    (logs / "notes.pdf").write_text("not a log")
+    (logs / ".hidden.log").write_text("skipped")
+    year = ["--set", "normalizer.default_year=2026"]
+
+    assert cli(["analyze", str(logs / "auth.log.2.gz"), *year]) == 0
+    assert capsys.readouterr().out.startswith("auth.log.2: ")
+
+    assert cli(["analyze", str(logs), *year, "--json"]) == 0
+    combined = json.loads(capsys.readouterr().out)
+    names = [r["run"]["filename"] for r in combined["reports"]]
+    assert names == [str(logs / "auth.log.2"), str(logs / "web" / "access.log")]
+    assert combined["summary"]["files"] == 2
+    assert combined["summary"]["incidents"] == sum(r["summary"]["incidents"] for r in combined["reports"])
+
+    out = tmp_path / "out.txt"
+    assert cli(["analyze", str(logs), *year, "-o", str(out)]) == 0
+    assert capsys.readouterr().out == ""
+    assert out.read_text().endswith(f"Total: {combined['summary']['incidents_detected']} incidents detected in 2 files\n")
+    assert cli(["analyze", str(logs), *year, "--navigator", "-o", str(tmp_path / "l.json")]) == 0
+    assert json.loads((tmp_path / "l.json").read_text())["name"] == "mazlog: 2 files"
+
+    assert cli(["analyze", str(logs / "web" / "access.log"), str(tmp_path / "missing.log")]) == 2
+    assert "no such file or directory" in capsys.readouterr().err
+    assert cli(["analyze", str(logs), "--name", "x.log"]) == 2
+    (logs / "broken.log.gz").write_bytes(b"\x1f\x8bnot gzip")
+    assert cli(["analyze", str(logs / "broken.log.gz")]) == 2
+    assert "not a valid gzip file" in capsys.readouterr().err
+
+
+def test_errors_suggest_a_fix(workdir, capsys):
+    assert cli(["analize", "x.log"]) == 2
+    assert capsys.readouterr().err == "mazlog: error: unknown command 'analize'\nhint: did you mean 'analyze'?\n"
+    assert cli(["rules", "show", "web_sqli_injection"]) == 2
+    assert "hint: did you mean 'web_sql_injection'?" in capsys.readouterr().err
+    assert cli(["config", "get", "rules.web_scan_404.treshold"]) == 2
+    assert "did you mean rules.web_scan_404.threshold" in capsys.readouterr().err
+    assert cli(["config", "get"]) == 2
+    assert "hint: see 'mazlog config get --help'" in capsys.readouterr().err
+
+
+def test_help_without_arguments(workdir, capsys):
+    assert cli([]) == 0
+    assert "examples:" in capsys.readouterr().out
+    assert cli(["rules"]) == 0
+    assert "mazlog rules list" in capsys.readouterr().out
+    assert cli(["analyze"]) == 2
+    assert "usage: mazlog analyze" in capsys.readouterr().err
+
+
+def test_config_before_or_after_the_command(workdir, capsys):
+    (workdir / "c.json").write_text('{"rules": {"web_scan_404": {"threshold": 40}}}')
+    for argv in (["--config", "c.json", "config", "get", "rules.web_scan_404.threshold"],
+                 ["config", "get", "rules.web_scan_404.threshold", "--config", "c.json"]):
+        assert cli(argv) == 0
+        assert capsys.readouterr().out == "40\n"
+    assert cli(["config", "get", "rules.web_scan_404.threshold", "--set", "rules.web_scan_404.threshold=7"]) == 0
+    assert capsys.readouterr().out == "7\n"
+
+
+def test_lists_as_json(workdir, capsys):
+    assert cli(["rules", "list", "--json", "--min-level", "critical"]) == 0
+    rules = json.loads(capsys.readouterr().out)
+    assert rules and {r["level"] for r in rules} == {"CRITICAL"}
+    assert cli(["config", "list", "web_scan_404", "--json"]) == 0
+    fields = json.loads(capsys.readouterr().out)
+    assert {f["path"] for f in fields} == {f.path for f in C.SCHEMA if "web_scan_404" in f.path}
+    assert all(f["value"] == f["default"] for f in fields)
+
+
+def test_color(samples, capsys, monkeypatch):
+    log = str(samples / "ssh_compromise.log")
+    assert cli(["analyze", log, "--color", "always", "--set", "normalizer.default_year=2026"]) == 0
+    assert "\033[" in capsys.readouterr().out
+    assert cli(["--color", "never", "analyze", log, "--set", "normalizer.default_year=2026"]) == 0
+    assert "\033[" not in capsys.readouterr().out
