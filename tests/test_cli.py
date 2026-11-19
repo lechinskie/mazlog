@@ -595,6 +595,12 @@ def test_a_log_that_is_not_understood_is_named(tmp_path, capsys):
     assert "has no event inside the time window" in capsys.readouterr().err
     assert cli(["analyze", str(export), "-q"]) == 0
     assert capsys.readouterr().err == ""
+    # a log that is understood but has nothing to analyze is not called unknown
+    debug = tmp_path / "app.log"
+    debug.write_text("2026-11-17 14:00:00 DEBUG started\n2026-11-17 14:00:01 DEBUG tick\n")
+    assert cli(["analyze", str(debug)]) == 0
+    err = capsys.readouterr().err
+    assert "has no event to analyze: DEBUG lines are dropped" in err and "not understood" not in err
 
 
 def test_correlate_arguments(tmp_path, capsys):
@@ -602,6 +608,8 @@ def test_correlate_arguments(tmp_path, capsys):
     assert cli(["analyze", "--correlate", access, auth, "-q"]) == 0
     assert cli(["analyze", access, "--correlate", "--json"]) == 2
     assert cli(["analyze", "--correlate", access]) == 2
+    assert "--correlate needs at least two logs" in capsys.readouterr().err
+    assert cli(["analyze", access, "--correlate", access]) == 2  # the same log twice is one log
     assert "--correlate needs at least two logs" in capsys.readouterr().err
     assert cli(["analyze", access, "--correlate", str(tmp_path / "missing.log")]) == 2
     capsys.readouterr()

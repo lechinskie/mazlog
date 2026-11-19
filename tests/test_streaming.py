@@ -113,9 +113,32 @@ def test_times_without_an_offset_are_read_in_the_zone_of_the_logs():
             == "2026-11-17T01:30:05+00:00"
     finally:
         P.use_zone("UTC")
-    for bad in ("Mars/Phobos", "+7", ""):
-        with pytest.raises(ValueError):
+    for bad in ("Mars/Phobos", "+7", "", "+25:00", "-03:75"):
+        with pytest.raises(ValueError, match="unknown time zone"):
             P.zone(bad)
+
+
+def test_syslog_times_of_a_zone_with_clock_changes():
+    """Each time is converted with the offset of its own minute, also on the days the clock changes."""
+    try:
+        P.use_zone("America/New_York")  # 2026: clocks go forward on Mar 8 and back on Nov 1, at 02:00
+        zone = P.zone("America/New_York")
+        for mon, day in (("Mar", 8), ("Nov", 1), ("Jul", 4)):
+            for time in ("00:00:00", "01:59:59", "02:30:07", "03:00:00", "12:34:56", "23:59:59"):
+                h, m, s = map(int, time.split(":"))
+                utc = datetime(2026, P._MONTHS[mon], day, h, m, s, tzinfo=zone).astimezone(timezone.utc)
+                for _ in range(2):  # the second time comes from the minute already converted
+                    assert P._syslog_time(2026, mon, str(day), time)[:2] == (utc.isoformat(), utc.timestamp())
+    finally:
+        P.use_zone("UTC")
+
+
+def test_the_year_of_logs_analyzed_together_is_the_one_written():
+    assert P.written_year(["Nov 17 10:00:00 host sshd[1]: x", "2026-11-17 10:00:01,123 ERROR boom"]) == 2026
+    # 23:59 on Dec 31 at UTC-3 is already the next year in UTC
+    assert P.written_year(["2025-12-31T23:59:58-03:00 ERROR boom"]) == 2025
+    assert P.written_year(['10.0.0.9 - - [01/Jan/2026:00:30:00 +0200] "GET / HTTP/1.1" 200 5']) == 2026
+    assert P.written_year(["Nov 17 10:00:00 host sshd[1]: x"]) is None
 
 
 # ------------------------------------------------------------------ blocks parsed apart

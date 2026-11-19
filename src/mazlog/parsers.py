@@ -84,6 +84,7 @@ _CACHE_MAX = 50_000
 _web_times: dict[str, tuple | None] = {}
 _web_days: dict[str, tuple | None] = {}
 _syslog_days: dict[tuple, tuple | None] = {}
+_syslog_minutes: dict[tuple, tuple | None] = {}
 _iso_times: dict[str, tuple | None] = {}
 _paths: dict[str, tuple[str, str, str]] = {}
 _strings: dict[str, str] = {}
@@ -91,6 +92,7 @@ _strings: dict[str, str] = {}
 
 UTC = timezone.utc
 _OFFSET = re.compile(r"([+-])(\d\d):?(\d\d)")
+_YEAR = re.compile(r"(?<!\d)\d{4}(?!\d)")
 _zone: tzinfo = UTC  # the zone of the times written without one
 _zone_name = "UTC"
 
@@ -100,10 +102,12 @@ def zone(name: str) -> tzinfo:
     if name.upper() in ("UTC", "Z"):
         return UTC
     m = _OFFSET.fullmatch(name)
-    if m:
+    if m and int(m[2]) < 24 and int(m[3]) < 60:
         offset = timedelta(hours=int(m[2]), minutes=int(m[3]))
         return timezone(-offset if m[1] == "-" else offset)
     try:
+        if m:
+            raise ValueError
         return ZoneInfo(name)
     except (LookupError, ValueError, OSError):
         raise ValueError(f"unknown time zone '{name}'") from None
@@ -115,6 +119,7 @@ def use_zone(name: str) -> None:
     if name != _zone_name:
         _zone, _zone_name = zone(name), name
         _syslog_days.clear()
+        _syslog_minutes.clear()
         _iso_times.clear()
 
 
@@ -213,8 +218,21 @@ def _syslog_time(year: int, mon: str, day: str, time: str) -> tuple | None:
     h, m, sec = int(time[0:2]), int(time[3:5]), int(time[6:8])
     if h > 23 or m > 59 or sec > 59:
         return None
-    if _zone is not UTC or not time.isascii():  # a day of another zone may have a clock change
+    if not time.isascii():
         return _stamp(datetime(year, _MONTHS[mon], int(day), h, m, sec))
+    if _zone is not UTC:
+        # a day of another zone may have a clock change, but a minute has one offset: convert its start
+        minute = _syslog_minutes.get((key, time[:5]), 0)
+        if minute == 0:
+            iso, epoch, clock, weekday = _stamp(datetime(year, _MONTHS[mon], int(day), h, m))
+            # an offset with seconds (local mean time) would change the seconds too
+            minute = (iso[:17], epoch, clock, weekday) if iso[17:19] == "00" else None
+            if len(_syslog_minutes) >= _CACHE_MAX:
+                _syslog_minutes.clear()
+            _syslog_minutes[(key, time[:5])] = minute
+        if minute is None:
+            return _stamp(datetime(year, _MONTHS[mon], int(day), h, m, sec))
+        return minute[0] + time[6:8] + "+00:00", minute[1] + sec, minute[2], minute[3]
     return midnight[0] + time + "+00:00", midnight[1] + (h * 3600 + m * 60 + sec), time[:5], midnight[2]
 
 
@@ -452,7 +470,10 @@ def written_year(lines: list[str]) -> int | None:
             continue
         ev = parse_line(0, raw, 1, None)
         if ev is not None and ev.timestamp:
-            return int(ev.timestamp[:4])
+            # the timestamp is in UTC: around New Year its year may be the one before or after the written
+            year = int(ev.timestamp[:4])
+            m = _YEAR.search(raw)
+            return int(m[0]) if m and abs(int(m[0]) - year) == 1 else year
     return None
 
 

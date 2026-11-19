@@ -232,6 +232,11 @@ def cmd_analyze(args) -> int:
     if args.paths.count("-") > 1:
         return fail("standard input (-) can be given only once")
     files, missing = _inputs(args.paths, cfg)
+    if together:  # a log named twice is one log
+        seen = {}
+        for item in files:
+            seen.setdefault(item if item == "-" else Path(item).resolve(), item)
+        files = list(seen.values())
     for p in missing:
         fail(f"no such file or directory: {p}")
     if args.name and len(files) != 1:
@@ -275,9 +280,14 @@ def cmd_analyze(args) -> int:
                         temps.pop().unlink(missing_ok=True)
             progress.done()
             if not rep["summary"]["events"] and not args.quiet:
-                what = "has no event inside the time window" if window and rep["run"]["log_type"] != "unknown" else \
-                    "was not understood: it is not a syslog, web access, application or JSON lines log, so " \
-                    "nothing in it was analyzed"
+                if rep["run"]["log_type"] == "unknown":
+                    what = "was not understood: it is not a syslog, web access, application or JSON lines log, " \
+                           "so nothing in it was analyzed"
+                elif window:
+                    what = "has no event inside the time window"
+                else:
+                    what = "has no event to analyze" + (
+                        ": DEBUG lines are dropped (normalizer.drop_debug)" if cfg["normalizer"]["drop_debug"] else "")
                 print(f"mazlog: warning: {shown} {what}", file=sys.stderr)
             reports.append(rep)
     finally:

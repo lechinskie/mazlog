@@ -125,4 +125,7 @@ def correlate_sync(paths: list[os.PathLike], cfg: dict | None = None, **kw) -> d
     """Analyze several logs of the same server and return one report, in which an incident holds the
     findings of every log that belong to it. `kw` as for analyze()."""
     cfg = with_common_year(config_mod.validate(cfg or {}), paths)
-    return combine([analyze_sync(path, cfg=cfg, **kw) for path in paths], cfg)
+    names = [os.path.basename(path) for path in paths]
+    if len(set(names)) < len(names):  # the report tells the logs apart by name
+        names = [os.fspath(path) for path in paths]
+    return combine([analyze_sync(path, name, cfg, **kw) for path, name in zip(paths, names)], cfg)

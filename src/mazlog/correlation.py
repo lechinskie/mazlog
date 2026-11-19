@@ -11,7 +11,9 @@ Two findings are related in one of two ways (Valeur et al., IEEE TDSC 2004):
                   and soon after, in a system log of the same server, a host finding shows an account
                   of the web server acting. The request and the process it started share no IP and no
                   user, so only the service links them. When several clients ran code in that time,
-                  the activity goes to the one whose requests came last before it.
+                  the activity goes to the one whose requests came last before it; the logs cannot
+                  tell which it was when the requests of several were still going on, and then it
+                  goes to all of them.
 """
 
 from __future__ import annotations
@@ -30,7 +32,8 @@ def _thread(a: dict, b: dict, window: float) -> bool:
 
 
 def _sessions(web: list[dict], host: dict, timeout: float) -> list[dict]:
-    """The web findings the host finding continues: those whose requests came last before it started."""
+    """The web findings the host finding continues: those whose requests came last before it started.
+    Several when their requests were still going on at that time: a finding has no time for each request."""
     start = host["first_epoch"]
     near = [w for w in web if w["first_epoch"] <= start <= w["last_epoch"] + timeout]
     latest = max((min(w["last_epoch"], start) for w in near), default=None)

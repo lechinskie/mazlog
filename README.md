@@ -138,7 +138,7 @@ INC-001  HIGH  2022-01-24 03:57:01 .. 04:38:06 UTC
   shell or an injected command that worked, then an account of the web server (`relator.web_accounts`:
   `www-data`, `apache`, `nginx`, ...) acting in a system log. The activity must start during the requests
   or at most `relator.session_timeout_s` (125 s) after them. When several clients ran code, it goes to
-  the one whose requests came last before it.
+  the one whose requests came last before it, or to all those whose requests were still going on then.
 - The logs must agree on the time. Set `normalizer.timezone` when some of them write local time; mazlog
   warns when logs of different kinds are far apart in time. See [Times](#times).
 - Classic syslog lines have no year. Unless `normalizer.default_year` is set, mazlog takes the year the
@@ -329,7 +329,8 @@ threshold = 20                         # default value of each parameter of that
 window_s = 60
 ```
 
-`tags`, `references` and `falsepositives` are optional. The builtin rules reference the ATT&CK page of each
+`tags`, `references` and `falsepositives` are optional. A tag names an ATT&CK technique (`attack.t1190`) or
+tactic (`attack.initial_access`); any other tag is an error. The builtin rules reference the ATT&CK page of each
 technique in their tags and, where one exists, the OWASP Core Rule Set file or the Sigma rule that detects the
 same attack. The first tactic in the tags is the stage shown for the rule's
 findings in the terminal report. The rules that report faults instead of attacks (`web_server_error`, `app_exception`,
