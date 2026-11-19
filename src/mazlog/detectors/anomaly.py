@@ -53,7 +53,7 @@ def _finding(ctx: Context, rule, category: str, evs: _Sample, z: float, thr: flo
         "id": ctx.next_id("ANO"), "agent": ctx.agent, "rule": rule.id, "category": category,
         "domain": g.SECURITY, "tier": g.SUSPICIOUS, "severity": g.TIER_SEVERITY[g.SUSPICIOUS],
         "confidence": int(min(99, 60 + 5 * (z - thr) + 2 * math.log2(max(2, evs.n)))),
-        "mitre": [], "entities": {"ips": sorted({i for i in ips if i}), "users": sorted(evs.users)},
+        "mitre": [], "tactics": rule.tactics, "entities": {"ips": sorted({i for i in ips if i}), "users": sorted(evs.users)},
         "first_epoch": evs.first.epoch, "last_epoch": evs.last.epoch,
         "first_ts": evs.first.timestamp, "last_ts": evs.last.timestamp,
         "event_count": evs.n, "z_score": round(z, 2),

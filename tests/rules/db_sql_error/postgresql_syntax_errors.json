@@ -1,0 +1,25 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "SQL Error",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 66,
+   "mitre": [
+    "T1190"
+   ],
+   "entities": {
+    "ips": [],
+    "users": [
+     "shop"
+    ]
+   },
+   "evidence_lines": [
+    2,
+    4,
+    6
+   ]
+  }
+ ]
+}

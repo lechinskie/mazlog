@@ -300,14 +300,14 @@ how the findings become incidents.</p>
   <h2><span class="num">1</span>Summary</h2>
   <p class="summary" id="sumText"></p>
   <div class="numbers" id="numbers"></div>
-  <p class="small muted">An incident is detected when its severity is HIGH or CRITICAL and the Verifier rejected none of its
-    findings. <button id="dl">Download JSON report</button></p>
+  <p class="small muted">Related findings are an incident when their severity is HIGH or CRITICAL and the Verifier rejected
+    none of them; the rest is other activity. <button id="dl">Download JSON report</button></p>
 
   <h2><span class="num">2</span>Timeline</h2>
   <figure>
     <div id="timeline"></div>
-    <figcaption><b>Figure 2.</b> Each incident from its first to its last event, over the time of the log.
-    Detected incidents are filled; the others, drawn when Table 2 includes them, in outline. Red marks HIGH or CRITICAL severity,
+    <figcaption><b>Figure 2.</b> Each incident from its first to its last event, over the time of the log, in UTC.
+    Incidents are filled; other activity, drawn when Table 2 includes it, in outline. Red marks HIGH or CRITICAL severity,
     dark grey MEDIUM and light grey LOW. Select an incident to open it in Table 2.</figcaption>
   </figure>
 
@@ -324,12 +324,12 @@ how the findings become incidents.</p>
 
   <h2><span class="num">4</span>Incidents</h2>
   <div class="filters">
-    <label class="field"><input type="checkbox" id="incAll"> include incidents not detected</label>
+    <label class="field"><input type="checkbox" id="incAll"> include other activity</label>
     <label class="field">Severity
       <select id="incSev"><option value="">any</option><option value="CRITICAL">critical</option><option value="HIGH">high and above</option><option value="MEDIUM">medium and above</option></select></label>
     <input type="search" id="incQ" placeholder="IP, account, rule or technique" aria-label="Search incidents" style="width:240px">
   </div>
-  <p class="caption"><b>Table 2.</b> Incidents, detected first. Select a row to see its findings and their evidence lines.</p>
+  <p class="caption"><b>Table 2.</b> Incidents, then the other activity when included. Select a row to see its findings and their evidence lines.</p>
   <div class="tablewrap">
     <table>
       <thead><tr><th>Incident</th><th>Severity</th><th>Status</th><th>Start</th><th class="num">Duration</th><th>IPs and accounts</th><th>Rules</th><th class="num">Findings</th></tr></thead>
@@ -378,7 +378,7 @@ the agent pipeline follows Hmimou et al., IEEE Access 2025.</footer>
 const NAMES = {coordinator: "Coordinator", normalizer: "Normalizer", signatures: "Signature Detector",
   anomaly: "Anomaly Detector", verifier: "Verifier", relator: "Relator"};
 const SHORT = {coordinator: "Coord.", normalizer: "Norm.", signatures: "Sig.", anomaly: "Anom.", verifier: "Verif.", relator: "Rel."};
-const LOG_TYPES = {syslog: "syslog", web: "web access log", app: "application log", json: "JSON lines"};
+const LOG_TYPES = {syslog: "syslog", web: "web access log", app: "application log", db: "database log", json: "JSON lines"};
 const SEV = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 const BOX = {
   coordinator: [10, 100], normalizer: [215, 100], signatures: [420, 44],
@@ -694,7 +694,7 @@ function updateButtons() {
   $("stop").disabled = !running && !pending();
   if (S.finished && !pending() && !running) {
     const r = S.report;
-    if (r) setStatus(`Finished in ${r.run.elapsed_s} s: ${plural(r.summary.incidents, "incident")}, ${fmt(r.summary.incidents_detected)} detected.`, false, true);
+    if (r) setStatus(`Finished in ${r.run.elapsed_s} s: ${plural(r.summary.incidents, "incident")}, other activity in ${plural(r.summary.other_activity, "group")}.`, false, true);
   }
 }
 
@@ -762,19 +762,21 @@ function stop() {
 const sevRank = (s) => SEV.indexOf(s);
 const sevFill = (s) => s === "CRITICAL" || s === "HIGH" ? "#8c1c13" : s === "MEDIUM" ? "#5d5b56" : "#b5b2a8";
 let openInc = new Set();
+// incidents first, then the other activity: related findings that do not meet the incident criteria
+const groupsOf = (rep) => [...rep.incidents.map((i) => ({...i, incident: true})), ...rep.other_activity.map((i) => ({...i, incident: false}))];
 
 function showReport(rep) {
-  const s = rep.summary, r = rep.run, det = s.incidents_detected;
+  const s = rep.summary, r = rep.run, det = s.incidents;
   $("resEmpty").hidden = true; $("resBody").hidden = false;
   const c = $("resCount"); c.hidden = false; c.textContent = det; c.classList.toggle("plain", !det);
   const span = ms(r.start_ts) != null && ms(r.end_ts) != null ? (ms(r.end_ts) - ms(r.start_ts)) / 1000 : null;
   $("sumText").innerHTML = `<b>${esc(r.filename)}</b> (${esc(LOG_TYPES[r.log_type] || r.log_type)}, ${plural(r.lines, "line")}`
     + (r.start_ts ? `, ${esc(when(r.start_ts))} to ${esc(when(r.end_ts))}` : "") + `), analysed in ${r.elapsed_s} s.`;
-  const top = rep.incidents.reduce((m, i) => sevRank(i.severity) > sevRank(m) ? i.severity : m, "");
+  const top = groupsOf(rep).reduce((m, i) => sevRank(i.severity) > sevRank(m) ? i.severity : m, "");
   const cell = (v, l, alert) => `<div${alert ? ' class="alert"' : ""}><div class="v">${v}</div><div class="l">${l}</div></div>`;
   $("numbers").innerHTML = cell(fmt(s.events), "events") + cell(span != null ? dur(span) : "–", "time span")
     + cell(fmt(s.findings_total), `findings: ${fmt(s.verified)} passed, ${fmt(s.corrected)} corrected, ${fmt(s.rejected)} rejected`)
-    + cell(fmt(s.incidents), "incidents") + cell(fmt(det), "detected", det > 0)
+    + cell(fmt(det), "incidents", det > 0) + cell(fmt(s.other_activity), "other activity")
     + cell(top ? `<span class="sev ${top}">${top}</span>` : "–", "highest severity");
   $("dl").onclick = () => {
     const a = document.createElement("a");
@@ -797,7 +799,7 @@ function barsHTML(rows, cls = "") {
     + `<div class="track"><div class="fill ${c ?? cls}" style="width:${(100 * n / max).toFixed(1)}%"></div></div><span class="n">${fmt(n)}</span>`).join("")}</div>`;
 }
 function drawCharts(rep) {
-  const fs = rep.incidents.flatMap((i) => i.findings);
+  const fs = groupsOf(rep).flatMap((i) => i.findings);
   const count = (arr) => arr.reduce((m, k) => (m.set(k, (m.get(k) || 0) + 1), m), new Map());
   const sev = count(fs.map((f) => f.severity)), tier = count(fs.map((f) => f.tier));
   $("chSev").innerHTML = barsHTML([...SEV].reverse().filter((s) => sev.get(s)).map((s) => [s.toLowerCase(), sev.get(s), s === "HIGH" || s === "CRITICAL" ? "red" : s === "LOW" ? "grey" : ""]));
@@ -810,8 +812,8 @@ function drawTimeline() {
   const rep = S.report, box = $("timeline");
   if (!rep) return;
   const all = $("incAll").checked;
-  const inc = rep.incidents.filter((i) => ms(i.start_ts) != null && (all || i.incident_detected)).sort((a, b) => ms(a.start_ts) - ms(b.start_ts));
-  if (!inc.length) { box.innerHTML = `<p class="empty small">${all ? "No incident has a timestamp." : "No incident detected; tick “include incidents not detected” in section 4 to draw the others."}</p>`; return; }
+  const inc = groupsOf(rep).filter((i) => ms(i.start_ts) != null && (all || i.incident)).sort((a, b) => ms(a.start_ts) - ms(b.start_ts));
+  if (!inc.length) { box.innerHTML = `<p class="empty small">${all ? "Nothing has a timestamp." : "No incident; tick “include other activity” in section 4 to draw it."}</p>`; return; }
   // label the axis in the log's own UTC offset
   const om = /([+-])(\d\d):?(\d\d)$/.exec(rep.run.start_ts || ""), off = om ? (om[1] === "-" ? -1 : 1) * (+om[2] * 60 + +om[3]) * 60000 : 0;
   const LIMIT = 60, rows = inc.slice(0, LIMIT);
@@ -831,8 +833,8 @@ function drawTimeline() {
     const y = top + k * RH, xa = x(ms(i.start_ts)), xb = x(ms(i.end_ts) ?? ms(i.start_ts)), col = sevFill(i.severity);
     const id = svgEl("text", {x: 0, y: y + 12, class: "tl-id"}, svg); id.textContent = i.id;
     const r = svgEl("rect", {x: Math.min(xa, W - R - 4), y: y + 4, width: Math.max(4, xb - xa), height: RH - 8, class: "tl-bar",
-      fill: i.incident_detected ? col : "#fff", stroke: col, "stroke-width": 1.2}, svg);
-    svgEl("title", {}, r).textContent = `${i.id}, ${i.severity}${i.incident_detected ? ", detected" : ""}\n${when(i.start_ts)} to ${when(i.end_ts)}\n${[...i.entities.ips, ...i.entities.users].join(", ")}\n${i.rules.join(", ")}`;
+      fill: i.incident ? col : "#fff", stroke: col, "stroke-width": 1.2}, svg);
+    svgEl("title", {}, r).textContent = `${i.id}, ${i.severity}${i.incident ? ", incident" : ", other activity"}\n${when(i.start_ts)} to ${when(i.end_ts)}\n${[...i.entities.ips, ...i.entities.users].join(", ")}\n${i.rules.join(", ")}`;
     for (const el of [r, id]) el.addEventListener("click", () => openIncident(i.id));
   });
   box.innerHTML = ""; box.appendChild(svg);
@@ -841,10 +843,10 @@ function drawTimeline() {
 
 function incFiltered() {
   const all = $("incAll").checked, min = $("incSev").value, q = $("incQ").value.trim().toLowerCase();
-  return S.report.incidents.filter((i) => (all || i.incident_detected)
+  return groupsOf(S.report).filter((i) => (all || i.incident)
     && (!min || sevRank(i.severity) >= sevRank(min))
     && (!q || [i.id, ...i.entities.ips, ...i.entities.users, ...i.rules, ...i.mitre.flatMap((t) => [t.id, t.name])].join(" ").toLowerCase().includes(q)))
-    .sort((a, b) => (b.incident_detected - a.incident_detected) || (sevRank(b.severity) - sevRank(a.severity)) || ((ms(a.start_ts) ?? 0) - (ms(b.start_ts) ?? 0)));
+    .sort((a, b) => (b.incident - a.incident) || (sevRank(b.severity) - sevRank(a.severity)) || ((ms(a.start_ts) ?? 0) - (ms(b.start_ts) ?? 0)));
 }
 function renderIncidents() {
   if (!S.report) return;
@@ -854,13 +856,13 @@ function renderIncidents() {
     const d = ms(i.start_ts) != null && ms(i.end_ts) != null ? dur((ms(i.end_ts) - ms(i.start_ts)) / 1000) : "–";
     return `<tr class="click${open ? " sel" : ""}" tabindex="0" data-id="${esc(i.id)}" aria-expanded="${open}">`
       + `<td class="mono">${open ? "▾" : "▸"} ${esc(i.id)}</td><td><span class="sev ${i.severity}">${i.severity}</span></td>`
-      + `<td><span class="tag ${i.incident_detected ? "det" : "nodet"}">${i.incident_detected ? "detected" : "not detected"}</span></td>`
+      + `<td><span class="tag ${i.incident ? "det" : "nodet"}">${i.incident ? "incident" : "other activity"}</span></td>`
       + `<td class="mono">${esc(when(i.start_ts)) || "–"}</td><td class="num">${d}</td>`
       + `<td class="mono">${esc(ents.slice(0, 3).join(", "))}${ents.length > 3 ? ` +${ents.length - 3}` : ""}</td>`
       + `<td>${esc(i.rules.slice(0, 2).join(", "))}${i.rules.length > 2 ? ` +${i.rules.length - 2}` : ""}</td><td class="num">${i.findings.length}</td></tr>`
       + (open ? `<tr class="incdetail"><td colspan="8">${incDetail(i)}</td></tr>` : "");
-  }).join("") : `<tr><td colspan="8" class="empty">${!$("incAll").checked && !$("incSev").value && !$("incQ").value ? "No incident detected." : "No incident matches."}</td></tr>`;
-  $("incNote").textContent = `${fmt(list.length)} of ${fmt(S.report.incidents.length)} incidents` + (list.length > LIMIT ? `; the first ${LIMIT} are listed, the JSON report has all of them.` : ".");
+  }).join("") : `<tr><td colspan="8" class="empty">${!$("incAll").checked && !$("incSev").value && !$("incQ").value ? "No incident." : "Nothing matches."}</td></tr>`;
+  $("incNote").textContent = `${fmt(list.length)} of ${fmt(groupsOf(S.report).length)} groups of findings` + (list.length > LIMIT ? `; the first ${LIMIT} are listed, the JSON report has all of them.` : ".");
 }
 function incDetail(i) {
   const mitre = i.mitre.map((t) => `${esc(t.id)} ${esc(t.name)}`).join("; ") || "—";
@@ -879,9 +881,9 @@ function incDetail(i) {
   return `<div class="inc">${facts}<ol>${fs}</ol></div>`;
 }
 function openIncident(id) {
-  const i = S.report.incidents.find((x) => x.id === id); if (!i) return;
+  const i = groupsOf(S.report).find((x) => x.id === id); if (!i) return;
   $("incSev").value = ""; $("incQ").value = "";
-  if (!i.incident_detected && !$("incAll").checked) { $("incAll").checked = true; drawTimeline(); }
+  if (!i.incident && !$("incAll").checked) { $("incAll").checked = true; drawTimeline(); }
   openInc.add(id); renderIncidents();
   document.querySelector(`#incBody tr[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({block: "center", behavior: "smooth"});
 }

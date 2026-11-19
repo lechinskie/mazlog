@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .pipeline import analyze_sync
+from .report import findings
 from .text import plural
 
 REPO_FIXTURES = Path("tests") / "rules"
@@ -22,11 +23,10 @@ REPO_FIXTURES = Path("tests") / "rules"
 
 def expected(report: dict, rule_id: str) -> list[dict[str, Any]]:
     """The findings of one rule in a report, reduced to the fields a fixture states."""
-    findings = sorted((f for inc in report["incidents"] for f in inc["findings"] if f["rule"] == rule_id),
-                      key=lambda f: f["id"])
+    found = sorted((f for f in findings(report) if f["rule"] == rule_id), key=lambda f: f["id"])
     return [{"category": f["category"], "tier": f["tier"], "severity": f["severity"], "confidence": f["confidence"],
              "mitre": f["mitre"], "entities": f["entities"], "evidence_lines": [e["line"] for e in f["evidence"]]}
-            for f in findings]
+            for f in found]
 
 
 def fixture_dir(rule_id: str, roots: list[Path]) -> Path | None:

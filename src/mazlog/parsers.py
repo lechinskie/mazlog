@@ -1,14 +1,19 @@
-"""Regex parsers that turn raw lines into events (see events.py for the fields)."""
+"""Regex parsers that turn raw lines into events (see events.py for the fields).
+
+Every event time is given in UTC. A time written with a UTC offset is converted; a time written without
+one (classic syslog, most application logs) is read in the time zone set with use_zone().
+"""
 
 from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, NamedTuple
 from urllib.parse import unquote_plus
+from zoneinfo import ZoneInfo
 
-from .events import AppEvent, Event, SyslogEvent, WebEvent
+from .events import AppEvent, DbEvent, Event, SyslogEvent, WebEvent
 from .profile import Profile, ProfileSpec
 
 SEVERITIES = ("DEBUG", "INFO", "WARN", "ERROR", "CRITICAL")
@@ -40,6 +45,7 @@ SUDO_CMD = re.compile(
     r"USER=(?P<target>\S+) ; COMMAND=(?P<cmd>.*)$"
 )
 SU_OK = re.compile(r"Successful su for (?P<target>\S+) by (?P<user>\S+)")
+SU_TO = re.compile(r"\(to (?P<target>\S+)\) (?P<user>\S+) on ")  # su of util-linux
 SU_SESSION = re.compile(r"pam_unix\(su(?:-l)?:session\): session opened for user (?P<target>[^\s(]+)(?:\(uid=\d+\))? "
                         r"by (?P<user>[^\s(]*)\(uid=(?P<uid>\d+)\)")
 PAM_FAIL = re.compile(r"authentication failure;.*?\brhost=(?P<ip>\S*)(?:\s+user=(?P<user>\S+))?")
@@ -66,6 +72,30 @@ STACK_FRAME = re.compile(
     r"^(?:\s+at\s|\s+File \"|Traceback \(most recent call last\)|Caused by:|\s+\.\.\. \d+ more"
     r"|[\w.$]+(?:Exception|Error)(?::|$)|\s{2,}\S)"
 )
+# --- database server logs ------------------------------------------------------
+# MySQL and MariaDB error log and general query log: 2020-04-16T05:13:40.861934Z 344 [Note] ...,
+# 2021-11-09  5:13:11 8 [Warning] ..., 161209 14:18:50 [Warning] ..., 2023-07-31T08:34:16.116872Z 14 Connect ...
+MYSQL = re.compile(
+    r"^(?:(?P<date>\d{4}-\d\d-\d\d)[T ] ?(?P<time>\d{1,2}:\d\d:\d\d(?:\.\d+)?)(?P<zone>Z|[+-]\d\d:\d\d)?"
+    r"|(?P<short>\d{6}) {1,2}(?P<time2>\d{1,2}:\d\d:\d\d))"
+    r"\s+(?:(?P<thread>\d+)\s+)?"
+    r"(?:\[(?P<level>Note|Warning|ERROR|System)\]|(?P<cmd>Connect|Query|Quit|Init DB|Prepare|Execute|Close stmt|"
+    r"Field List|Statistics|Ping)(?=\s|$))\s*(?P<msg>.*)$"
+)
+# PostgreSQL with the default log_line_prefix or one that adds the client and "user@database":
+# 2020-04-15 12:04:45.416 CEST [24981] FATAL:  password authentication failed for user "root"
+PGSQL = re.compile(
+    r"^(?P<lead>(?:[0-9a-fA-F:.]+ )?)(?P<ts>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?) "
+    r"(?P<zone>[A-Z]{2,5}|[+-]\d\d(?::?\d\d)?)(?P<prefix>[ :].*?)??"
+    r"\b(?P<level>DEBUG[1-5]?|LOG|INFO|NOTICE|WARNING|ERROR|FATAL|PANIC|STATEMENT|DETAIL|HINT|CONTEXT|LOCATION|QUERY):"
+    r"\s+(?P<msg>.*)$"
+)
+MYSQL_DENIED = re.compile(r"Access denied for user '(?P<user>[^']*)'@'(?P<host>[^']*)'")
+PGSQL_DENIED = re.compile(r"\w+ authentication failed for user \"(?P<user>[^\"]*)\"")
+PGSQL_SESSION = re.compile(r"(?P<user>[\w.$-]+)@[\w.$-]+")
+_DB_LEVELS = {"Note": "INFO", "System": "INFO", "Warning": "WARN", "WARNING": "WARN", "ERROR": "ERROR",
+              "FATAL": "ERROR", "PANIC": "CRITICAL"}
+
 IP_IN_TEXT = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
 USER_IN_TEXT = re.compile(r"\buser(?:name)?[=: ]+['\"]?(?P<user>[\w.@-]+)", re.I)
 
@@ -84,10 +114,39 @@ _paths: dict[str, tuple[str, str, str]] = {}
 _strings: dict[str, str] = {}
 
 
+UTC = timezone.utc
+_OFFSET = re.compile(r"([+-])(\d\d):?(\d\d)")
+_zone: tzinfo = UTC  # the zone of the times written without one
+_zone_name = "UTC"
+
+
+def zone(name: str) -> tzinfo:
+    """A time zone by name: UTC, an IANA name (America/Sao_Paulo) or a fixed offset (+07:00, -0300)."""
+    if name.upper() in ("UTC", "Z"):
+        return UTC
+    m = _OFFSET.fullmatch(name)
+    if m:
+        offset = timedelta(hours=int(m[2]), minutes=int(m[3]))
+        return timezone(-offset if m[1] == "-" else offset)
+    try:
+        return ZoneInfo(name)
+    except (LookupError, ValueError, OSError):
+        raise ValueError(f"unknown time zone '{name}'") from None
+
+
+def use_zone(name: str) -> None:
+    """Read the times written without a UTC offset in this zone, from now on in this process."""
+    global _zone, _zone_name
+    if name != _zone_name:
+        _zone, _zone_name = zone(name), name
+        _syslog_days.clear()
+        _iso_times.clear()
+
+
 def _stamp(dt: datetime) -> tuple[str, float, str, int]:
-    """(timestamp, epoch, local_time, weekday) of a parsed time."""
-    aware = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-    return dt.isoformat(), aware.timestamp(), f"{dt.hour:02d}:{dt.minute:02d}", dt.weekday()
+    """(timestamp in UTC, epoch, time of day and weekday as written) of a parsed time."""
+    utc = (dt if dt.tzinfo else dt.replace(tzinfo=_zone)).astimezone(UTC)
+    return utc.isoformat(), utc.timestamp(), f"{dt.hour:02d}:{dt.minute:02d}", dt.weekday()
 
 
 def _parse_iso(s: str) -> datetime | None:
@@ -141,14 +200,16 @@ def _web_time(ts: str) -> tuple | None:
                     offset = timedelta(hours=int(tzh), minutes=int(tzm))
                     midnight = datetime(int(year), _MONTHS[mon], int(d),
                                         tzinfo=timezone(-offset if sign == "-" else offset))
-                    iso = midnight.isoformat()
-                    day = (iso[:11], iso[19:], midnight.timestamp(), midnight.weekday())
+                    # the date as text only when the log is written in UTC: then it is the UTC date too
+                    day = (midnight.isoformat()[:11] if not offset else None, midnight.timestamp(),
+                           midnight.weekday())
                 except (KeyError, ValueError):
                     pass
             _web_days[day_key] = day
         if day is not None:
-            time = ts[12:20]
-            stamp = (day[0] + time + day[1], day[2] + clock, time[:5], day[3])
+            time, epoch = ts[12:20], day[1] + clock
+            iso = day[0] + time + "+00:00" if day[0] else datetime.fromtimestamp(epoch, UTC).isoformat()
+            stamp = (iso, epoch, time[:5], day[2])
         else:
             try:
                 stamp = _stamp(datetime.strptime(ts, "%d/%b/%Y:%H:%M:%S %z"))
@@ -168,7 +229,7 @@ def _syslog_time(year: int, mon: str, day: str, time: str) -> tuple | None:
     if midnight == 0:
         try:
             dt = datetime(year, _MONTHS[mon], int(day))
-            midnight = (dt.isoformat()[:11], dt.replace(tzinfo=timezone.utc).timestamp(), dt.weekday())
+            midnight = (dt.isoformat()[:11], dt.replace(tzinfo=UTC).timestamp(), dt.weekday())
         except (KeyError, ValueError):
             midnight = None
         _syslog_days[key] = midnight
@@ -177,9 +238,9 @@ def _syslog_time(year: int, mon: str, day: str, time: str) -> tuple | None:
     h, m, sec = int(time[0:2]), int(time[3:5]), int(time[6:8])
     if h > 23 or m > 59 or sec > 59:
         return None
-    if not time.isascii():
+    if _zone is not UTC or not time.isascii():  # a day of another zone may have a clock change
         return _stamp(datetime(year, _MONTHS[mon], int(day), h, m, sec))
-    return midnight[0] + time, midnight[1] + (h * 3600 + m * 60 + sec), time[:5], midnight[2]
+    return midnight[0] + time + "+00:00", midnight[1] + (h * 3600 + m * 60 + sec), time[:5], midnight[2]
 
 
 def _shared(s: str) -> str:
@@ -216,6 +277,8 @@ def detect_line_type(line: str) -> str:
         return "syslog"
     if APP.match(line) or line.lstrip().startswith("{"):
         return "app"
+    if MYSQL.match(line) or PGSQL.match(line):
+        return "db"
     return "unknown"
 
 
@@ -269,8 +332,9 @@ def parse_syslog(line_no: int, raw: str, year: int) -> SyslogEvent | None:
         else:
             event_type = "sudo_success"
     elif ("Successful su for " in msg and (s := SU_OK.search(msg))) or \
+            (proc == "su" and msg.startswith("(to ") and (s := SU_TO.match(msg))) or \
             ("session opened for user " in msg and (s := SU_SESSION.search(msg))):
-        # Debian logs both lines for one su; the rule groups them, so both are kept as evidence.
+        # One su is logged in two lines; the rule groups them, so both are kept as evidence.
         event_type, user, target = "su_success", s["user"] or None, s["target"]
         if "uid" in s.groupdict() and s["uid"] is not None:
             uid = int(s["uid"])
@@ -286,6 +350,10 @@ def parse_syslog(line_no: int, raw: str, year: int) -> SyslogEvent | None:
             event_type = "pam_failure"
         else:
             event_type, service = "service_auth_failure", name
+    elif "Access denied for user " in msg and (d := MYSQL_DENIED.search(msg)):
+        # MySQL or MariaDB writing its error log to syslog
+        event_type, severity, user, service = "service_auth_failure", "WARN", d["user"] or None, proc
+        ip = d["host"] if IP_IN_TEXT.fullmatch(d["host"]) else None
     elif "new user: " in msg and (n := NEW_USER.search(msg)):
         event_type, user, uid = "account_created", n["user"], int(n["uid"])
     elif " to group " in msg and (a := GROUP_ADD.search(msg)):
@@ -373,6 +441,46 @@ def parse_json(line_no: int, raw: str) -> AppEvent | None:
                     pick("user"), str(pick("message") or ""), None)
 
 
+def parse_db(line_no: int, raw: str) -> DbEvent | None:
+    """A line of a MySQL, MariaDB or PostgreSQL server log."""
+    ip = user = None
+    m = MYSQL.match(raw) if raw[:1].isdigit() else None
+    if m:
+        if m["short"]:
+            s = m["short"]
+            stamp = _iso_time(f"20{s[:2]}-{s[2:4]}-{s[4:]}T{m['time2']:0>8}")
+        else:
+            zone_ = "+00:00" if m["zone"] == "Z" else m["zone"] or ""
+            stamp = _iso_time(f"{m['date']}T{m['time']:0>8}{zone_}")
+        level, msg = _DB_LEVELS.get(m["level"], "INFO"), m["msg"]
+        denied = MYSQL_DENIED.search(msg) if "Access denied" in msg else None
+        if denied:
+            user = denied["user"] or None
+            ip = denied["host"] if IP_IN_TEXT.fullmatch(denied["host"]) or ":" in denied["host"] else None
+    else:
+        m = PGSQL.match(raw)
+        if not m:
+            return None
+        zone_ = m["zone"]
+        # UTC and numeric offsets say when; an abbreviation such as CEST or EST names no single zone, so
+        # the time is read like one written without a zone
+        offset = "+00:00" if zone_ in ("UTC", "GMT") else zone_ if zone_[0] in "+-" else ""
+        stamp = _iso_time(m["ts"].replace(" ", "T") + offset)
+        level, msg = _DB_LEVELS.get(m["level"], "DEBUG" if m["level"].startswith("DEBUG") else "INFO"), m["msg"]
+        where = m["lead"] + (m["prefix"] or "")
+        found = IP_IN_TEXT.search(where)
+        ip = found.group(0) if found else None
+        session = PGSQL_SESSION.search(where)
+        user = session["user"] if session else None
+        denied = PGSQL_DENIED.search(msg) if "authentication failed" in msg else None
+        if denied:
+            user = denied["user"] or user
+    if stamp is None:
+        return None
+    return DbEvent(line_no, raw, "db_auth_failure" if denied else "db_log", stamp[0], stamp[1], level,
+                   ip and _shared(ip), user and _shared(user), msg)
+
+
 def _stack_frame(line_no: int, raw: str, prev: Event) -> AppEvent:
     parent = prev.parent_line if prev.event_type == "stack_frame" else prev.line
     return AppEvent(line_no, raw, "stack_frame", prev.timestamp, prev.epoch, prev.severity, prev.source_ip,
@@ -383,29 +491,47 @@ def parse_line(line_no: int, raw: str, year: int, prev: Event | None, log_type: 
     """Parse one line.
 
     `prev` is the previous parsed event (for stack-trace continuation). `log_type` is the type of the file,
-    if known: its parser is tried first. The result is the same as trying web, syslog, application and
-    JSON in that order, because the earlier parsers are still tried on the lines they could match.
+    if known: its parser is tried first. Except in a database log, the result is the same as trying web,
+    syslog, application, JSON and database in that order, because the earlier parsers are still tried on
+    the lines they could match. A database log is read as one first: some of its lines also look like
+    application log lines.
     """
     if not raw.strip():
         return None
     if log_type == "syslog":
         ev = parse_syslog(line_no, raw, year)
         if ev is None:
-            ev = parse_web(line_no, raw) or parse_app(line_no, raw) or parse_json(line_no, raw)
+            ev = parse_web(line_no, raw) or parse_app(line_no, raw) or parse_json(line_no, raw) \
+                or parse_db(line_no, raw)
         elif '] "' in raw:
             ev = parse_web(line_no, raw) or ev
     elif log_type == "app":
         ev = parse_app(line_no, raw)
         if ev is None:
-            ev = parse_web(line_no, raw) or parse_syslog(line_no, raw, year) or parse_json(line_no, raw)
+            ev = parse_web(line_no, raw) or parse_syslog(line_no, raw, year) or parse_json(line_no, raw) \
+                or parse_db(line_no, raw)
         elif raw[10:11] == "T":
             ev = parse_syslog(line_no, raw, year) or ev
+    elif log_type == "db":
+        ev = parse_db(line_no, raw) or parse_web(line_no, raw) or parse_syslog(line_no, raw, year) \
+            or parse_app(line_no, raw) or parse_json(line_no, raw)
     else:
         ev = parse_web(line_no, raw) or parse_syslog(line_no, raw, year) or parse_app(line_no, raw) \
-            or parse_json(line_no, raw)
+            or parse_json(line_no, raw) or parse_db(line_no, raw)
     if ev is None and prev is not None and prev.log_type == "app" and STACK_FRAME.match(raw):
         ev = _stack_frame(line_no, raw, prev)
     return ev
+
+
+def written_year(lines: list[str]) -> int | None:
+    """The year of the first time among the lines that is written with one. Classic syslog times have none."""
+    for raw in lines:
+        if SYSLOG_CLASSIC.match(raw):
+            continue
+        ev = parse_line(0, raw, 1, None)
+        if ev is not None and ev.timestamp:
+            return int(ev.timestamp[:4])
+    return None
 
 
 class Block(NamedTuple):
@@ -430,8 +556,10 @@ class Block(NamedTuple):
 
 
 def parse_block(start: int, lines: list[str], year: int, log_type: str, drop_debug: bool,
-                spec: ProfileSpec | None, keep_events: bool) -> Block:
-    """Parse the lines of a block; `start` is the number of its first line."""
+                spec: ProfileSpec | None, keep_events: bool, tz: str = "UTC") -> Block:
+    """Parse the lines of a block; `start` is the number of its first line and `tz` the zone of the
+    times written without one."""
+    use_zone(tz)
     out: list[Event] = []
     orphans: list[tuple[int, str]] = []
     empty = unparsed = dropped = leading = 0

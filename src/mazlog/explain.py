@@ -15,7 +15,7 @@ from typing import Callable
 from .detectors import DETECTORS
 from .events import Event
 from .governance import audit_finding
-from .parsers import detect_line_type, parse_line
+from .parsers import detect_line_type, parse_line, use_zone
 from .profile import Profile
 from .rules import RuleSet, profile_spec
 from .text import plural
@@ -36,6 +36,12 @@ def _service_failure_burst(ev: Event, p: dict) -> str | None:
     if ev.event_type == "service_auth_failure":
         return (f"a failed {ev.service} authentication; the rule needs {p['threshold']} from one client within "
                 f"{p['window_s']}s")
+    return None
+
+
+def _db_failure_burst(ev: Event, p: dict) -> str | None:
+    if ev.event_type == "db_auth_failure":
+        return f"a refused database login; the rule needs {p['threshold']} from one client within {p['window_s']}s"
     return None
 
 
@@ -96,6 +102,7 @@ def _source_zscore(ev: Event, p: dict) -> str | None:
 NEEDS_MORE_EVENTS: dict[str, Callable[[Event, dict], str | None]] = {
     "ssh_failure_burst": _ssh_failure_burst,
     "service_failure_burst": _service_failure_burst,
+    "db_failure_burst": _db_failure_burst,
     "sudo_after_failures": _sudo_after_failures,
     "http_404_burst": _http_404_burst,
     "http_login_failure_burst": _http_login_failure_burst,
@@ -152,6 +159,7 @@ def _rule_lines(ev: Event, originals: list[str], cfg: dict, rules: dict) -> list
 def explain(lines: list[str], cfg: dict, rules: dict) -> str:
     """The explanation of each line: log type, parsed fields and rules. `rules` is config.RULES."""
     year = cfg["normalizer"]["default_year"] or datetime.now().year
+    use_zone(cfg["normalizer"]["timezone"])
     blocks, prev = [], None
     for number, raw in enumerate(lines, 1):
         out = [f"line {number}: {raw}"]

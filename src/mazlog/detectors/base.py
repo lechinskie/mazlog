@@ -275,7 +275,7 @@ class Context:
             "domain": domain, "tier": tier,
             "severity": severity or g.TIER_SEVERITY[tier],
             "confidence": g.propose_confidence(tier, len(ev_lines)),
-            "mitre": mitre,
+            "mitre": mitre, "tactics": rule.tactics,
             "entities": {"ips": sorted({i for i in ips if i}), "users": sorted({u for u in users if u})},
             "first_epoch": first[0], "last_epoch": last[0], "first_ts": first[1], "last_ts": last[1],
             "event_count": total if total is not None else evs.n + len(extra_evidence),

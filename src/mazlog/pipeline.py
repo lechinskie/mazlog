@@ -1,4 +1,4 @@
-"""Wire the six agents on a bus and run one analysis."""
+"""Wire the six agents on a bus and run one analysis; correlate the analyses of several logs."""
 
 from __future__ import annotations
 
@@ -13,8 +13,9 @@ from . import config as config_mod
 from .agents import (AGENT_ORDER, AnomalyDetector, Coordinator, Normalizer, Relator, SignatureDetector,
                      Verifier, validate_input)
 from .bus import Bus, Observer
+from .correlation import combine
 from .report import to_json
-from .parsers import detect_file_type
+from .parsers import detect_file_type, written_year
 from .source import LogSource
 from .timewindow import restrict
 
@@ -121,3 +122,23 @@ async def _run(source: LogSource, filename: str, cfg: dict, observer: Observer |
 def analyze_sync(data: bytes | str | os.PathLike, filename: str | None = None, cfg: dict | None = None,
                  **kw) -> dict[str, Any]:
     return asyncio.run(analyze(data, filename, cfg, **kw))
+
+
+def with_common_year(cfg: dict, paths: list[os.PathLike]) -> dict:
+    """The settings for logs that are analyzed together. Classic syslog times have no year: unless
+    normalizer.default_year gives one, it is the year the other logs write."""
+    if cfg["normalizer"]["default_year"]:
+        return cfg
+    for path in paths:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            year = written_year([line.rstrip("\r\n") for _, line in zip(range(200), f)])
+        if year:
+            return {**cfg, "normalizer": {**cfg["normalizer"], "default_year": year}}
+    return cfg
+
+
+def correlate_sync(paths: list[os.PathLike], cfg: dict | None = None, **kw) -> dict[str, Any]:
+    """Analyze several logs of the same server and return one report, in which an incident holds the
+    findings of every log that belong to it. `kw` as for analyze()."""
+    cfg = with_common_year(config_mod.validate(cfg or {}), paths)
+    return combine([analyze_sync(path, cfg=cfg, **kw) for path in paths], cfg)

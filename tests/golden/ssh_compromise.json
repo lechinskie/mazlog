@@ -5,10 +5,11 @@
   "corrected": 0,
   "rejected": 0,
   "incidents": 1,
-  "incidents_detected": 1
+  "other_activity": 0
  },
- "incidents": [
+ "groups": [
   {
+   "id": "INC-001",
    "rules": [
     "any_rate_spike",
     "syslog_off_hours_login",
@@ -16,7 +17,6 @@
     "syslog_sudo_after_failures"
    ],
    "severity": "HIGH",
-   "detected": true,
    "findings": [
     {
      "rule": "any_rate_spike",

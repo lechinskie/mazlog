@@ -1,0 +1,7 @@
+2026-11-17 14:10:00.120 UTC [311] shop@shop LOG:  statement: SELECT id, name FROM products WHERE id = 7
+2026-11-17 14:10:03.412 UTC [311] shop@shop ERROR:  syntax error at or near "'" at character 44
+2026-11-17 14:10:03.412 UTC [311] shop@shop STATEMENT:  SELECT id, name FROM products WHERE id = 7'
+2026-11-17 14:10:05.007 UTC [311] shop@shop ERROR:  syntax error at or near "UNION" at character 52
+2026-11-17 14:10:05.007 UTC [311] shop@shop STATEMENT:  SELECT id, name FROM products WHERE id = 7 ORDER BY 9 UNION SELECT null
+2026-11-17 14:10:09.330 UTC [311] shop@shop ERROR:  invalid input syntax for integer: "7 AND 1=CAST(version() AS int)"
+2026-11-17 14:12:00.000 UTC [312] shop@shop ERROR:  duplicate key value violates unique constraint "orders_pkey"

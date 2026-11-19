@@ -66,10 +66,10 @@ def _init_selectors(cfg: dict, rules: dict, profile: Profile) -> None:
     _selectors.update({agent: RuleSet(agent, cfg, rules, profile) for agent in (SIGNATURES, ANOMALY)})
 
 
-def parse_selected(start: int, lines: list[str], year: int, log_type: str, drop_debug: bool) -> tuple:
+def parse_selected(start: int, lines: list[str], year: int, log_type: str, drop_debug: bool, tz: str) -> tuple:
     """Parse a block in a worker process. Returns the block with only its `leading` events, whose time is
     not known here, and the remaining events each detector uses. The first event is always passed on."""
-    block = parse_block(start, lines, year, log_type, drop_debug, None, True)
+    block = parse_block(start, lines, year, log_type, drop_debug, None, True, tz)
     rest = block.events[block.leading:]
     picked = {agent: rules.select(rest) for agent, rules in _selectors.items()}
     if rest and rest[0] not in picked[SIGNATURES][:1]:
@@ -85,6 +85,7 @@ class Normalizer(Agent):
         super().__init__(bus, cfg)
         n = cfg["normalizer"]
         self.year = n["default_year"] or datetime.now().year
+        self.tz = n["timezone"]
         self.drop_debug = n["drop_debug"]
         self.spec = profile_spec(cfg, config.RULES)
         self.profile = Profile(self.spec)
@@ -117,7 +118,8 @@ class Normalizer(Agent):
     def _parse_here(self, c: dict) -> Block:
         profiling = c["phase"] == "profile"
         return parse_block(c["start_line"], c["lines"], self.year, c["log_type"], self.drop_debug,
-                           self.spec if profiling else None, not profiling or c["total_lines"] <= SMALL_LOG_LINES)
+                           self.spec if profiling else None, not profiling or c["total_lines"] <= SMALL_LOG_LINES,
+                           self.tz)
 
     async def _parse(self, c: dict, reply_with: str | None) -> None:
         """Parse a block, here or in a worker process, and pass on the blocks that are ready, in order."""
@@ -126,7 +128,7 @@ class Normalizer(Agent):
             await self._join(c, self._parse_here(c))
             return
         args = (c["start_line"], c["lines"], self.year, c["log_type"], self.drop_debug)
-        task = (parse_block, *args, self.spec, False) if profiling else (parse_selected, *args)
+        task = (parse_block, *args, self.spec, False, self.tz) if profiling else (parse_selected, *args, self.tz)
         try:
             if self.pool is None:
                 # the workers of the detection round know the rules and the profile, to select events

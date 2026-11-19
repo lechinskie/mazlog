@@ -1,11 +1,11 @@
 """mazlog command line.
 
-    mazlog analyze PATH ... [--json | --ecs | --navigator] [-o FILE] ...
+    mazlog analyze PATH ... [--correlate PATH ...] [--json | --ecs | --navigator] [-o FILE] ...
     mazlog explain [LINE ...] [-i FILE]
     mazlog rules list [FILTER] | show ID | test [ID]
     mazlog config [show | list [FILTER] | get PATH ... | set PATH=VALUE ... | init]
 
-Exit codes: 0 done; 1 an incident at or above --fail-on was detected, or a rule test failed; 2 bad input or
+Exit codes: 0 done; 1 there is an incident at or above --fail-on, or a rule test failed; 2 bad input or
 configuration.
 """
 
@@ -185,18 +185,32 @@ def _read_input(item: Path | str, cfg: dict, temps: list[Path], full_name: bool)
     return data, name
 
 
-def _time_window(args) -> dict | int:
+def _warn_if_apart(logs: list[dict]) -> None:
+    """Logs of different kinds that are far apart in time cannot show the same incident. When they were
+    written in the same hours, the usual cause is a log that writes local time without saying so."""
+    from datetime import datetime
+
+    spans = [(log["log_type"], datetime.fromisoformat(log["start_ts"]), datetime.fromisoformat(log["end_ts"]))
+             for log in logs if log["start_ts"]]
+    pairs = [(a, b) for n, a in enumerate(spans) for b in spans[n + 1:] if a[0] != b[0]]
+    gaps = [max(a[1], b[1]) - min(a[2], b[2]) for a, b in pairs]
+    if gaps and min(gaps).total_seconds() >= 1800:  # the smallest difference between two time zones
+        periods = "; ".join(f"{log['filename']} {log['start_ts']} .. {log['end_ts']}" for log in logs if log["start_ts"])
+        print(f"mazlog: warning: the logs do not cover the same period ({periods}). If they should, some are "
+              "written in local time: set normalizer.timezone, e.g. --set normalizer.timezone=-03:00",
+              file=sys.stderr)
+
+
+def _time_window(args, cfg: dict) -> dict | int:
     window = {}
     for option in ("from", "to"):
         value = getattr(args, f"time_{option}")
         if value:
             try:
-                window[f"time_{option}"] = parse_time(value)
+                window[f"time_{option}"] = parse_time(value, cfg["normalizer"]["timezone"])
             except ValueError:
                 return fail(f"--{option}: '{value}' is not an ISO time",
-                            "use e.g. 2026-11-17T14:00 (as written in the log) or 2026-11-17T14:00:00+01:00")
-    if len(window) == 2 and bool(window["time_from"].tzinfo) != bool(window["time_to"].tzinfo):
-        return fail("--from and --to must both have a UTC offset, or neither")
+                            "use e.g. 2026-11-17T14:00 or 2026-11-17T14:00:00+01:00")
     if len(window) == 2 and window["time_from"] > window["time_to"]:
         return fail("--from is later than --to")
     return window
@@ -204,13 +218,16 @@ def _time_window(args) -> dict | int:
 
 def cmd_analyze(args) -> int:
     from .agents import InputError
-    from .pipeline import analyze_sync
+    from .correlation import combine
+    from .pipeline import analyze_sync, with_common_year
 
-    if not args.paths:
+    together = [p for group in args.correlate or [] for p in group]
+    if not args.paths and not together:
         args.parser_analyze.print_help(sys.stderr)
         return 2
+    args.paths = args.paths + together
     cfg = _load_cfg(args)
-    window = _time_window(args)
+    window = _time_window(args, cfg)
     if isinstance(window, int):
         return window
     if args.paths.count("-") > 1:
@@ -220,34 +237,56 @@ def cmd_analyze(args) -> int:
         fail(f"no such file or directory: {p}")
     if args.name and len(files) != 1:
         return fail("--name needs exactly one input file")
+    if together and len(files) < 2:
+        return fail("--correlate needs at least two logs", "e.g. mazlog analyze access.log --correlate auth.log")
     if not files:
         return 2 if missing else fail("no log file found in " + ", ".join(args.paths),
                                       "accepted extensions are set by coordinator.allowed_extensions")
 
     progress = Progress(not args.quiet and sys.stderr.isatty() and os.environ.get("TERM") != "dumb")
     reports, bad = [], len(missing)
-    for item in files:
-        temps: list[Path] = []
-        shown = str(item) if item != "-" else "stdin"
-        progress.start(args.name or Path(shown).name)
-        progress.update("reading")
-        try:
-            data, name = _read_input(item, cfg, temps, full_name=len(files) > 1)
-            rep = analyze_sync(data, args.name or name, cfg, observer=progress.observer(args.trace), **window)
-        except InputError as err:
+    temps: list[Path] = []
+    try:
+        if together:  # the logs must agree on the year before any is analyzed
+            ready = {}
+            same_name = len({Path(str(item)).name for item in files}) < len(files)
+            for item in files:
+                try:
+                    ready[item] = _read_input(item, cfg, temps, full_name=same_name)
+                except InputError as err:
+                    fail(f"{item}: input rejected: {err}")
+                    bad += 1
+            files = list(ready)
+            cfg = with_common_year(cfg, [data for data, _ in ready.values()])
+        for item in files:
+            shown = str(item) if item != "-" else "stdin"
+            progress.start(args.name or Path(shown).name)
+            progress.update("reading")
+            try:
+                data, name = ready[item] if together else _read_input(item, cfg, temps, full_name=len(files) > 1)
+                rep = analyze_sync(data, args.name or name, cfg, observer=progress.observer(args.trace), **window)
+            except InputError as err:
+                progress.done()
+                fail(f"{shown}: input rejected: {err}")
+                bad += 1
+                continue
+            finally:
+                if not together:
+                    while temps:
+                        temps.pop().unlink(missing_ok=True)
             progress.done()
-            fail(f"{shown}: input rejected: {err}")
-            bad += 1
-            continue
-        finally:
-            for t in temps:
-                t.unlink(missing_ok=True)
-        progress.done()
-        if args.min_level:
-            rep = with_min_level(rep, args.min_level)
-        reports.append(rep)
+            reports.append(rep)
+    finally:
+        for t in temps:
+            t.unlink(missing_ok=True)
     if not reports:
         return 2
+    if together:
+        reports = [combine(reports, cfg)]
+        if not args.quiet:
+            _warn_if_apart(reports[0]["run"]["logs"])
+    if args.min_level:
+        reports = [with_min_level(rep, args.min_level) for rep in reports]
 
     one = len(reports) == 1
 
@@ -271,7 +310,7 @@ def cmd_analyze(args) -> int:
     if bad:
         return 2
     floor = SEVERITY_ORDER.index(args.fail_on) if args.fail_on else None
-    hit = floor is not None and any(inc["incident_detected"] and SEVERITY_ORDER.index(inc["severity"]) >= floor
+    hit = floor is not None and any(SEVERITY_ORDER.index(inc["severity"]) >= floor
                                     for r in reports for inc in r["incidents"])
     return 1 if hit else 0
 
@@ -497,21 +536,27 @@ def build_parser() -> Parser:
 
     ap = Parser(prog="mazlog", parents=[common], formatter_class=argparse.RawDescriptionHelpFormatter,
                 description="Multi-agent security log analyzer.",
-                epilog=EXAMPLES + "\nSettings: 'mazlog config list'. Exit codes: 0 done; 1 an incident was "
-                       "detected (with --fail-on)\nor a rule test failed; 2 bad input or configuration.")
+                epilog=EXAMPLES + "\nSettings: 'mazlog config list'. Exit codes: 0 done; 1 there is an "
+                       "incident (with --fail-on)\nor a rule test failed; 2 bad input or configuration.")
     ap.add_argument("-V", "--version", action="version", version=f"mazlog {__version__}")
     cmds = ap.add_subparsers(dest="cmd", metavar="COMMAND", title="commands")
 
     a = sub(cmds, "analyze", [setting], help="analyze log files",
             description="Analyze log files: syslog such as auth.log, Apache/Nginx access logs, application "
-                        "logs or JSON lines,\nplain or gzip-compressed. A directory means every log file in it. "
-                        "Use - to read standard input.\nEach file is analyzed on its own.",
+                        "logs, JSON lines or\ndatabase server logs, plain or gzip-compressed. A directory means every log file in it. "
+                        "Use - to read standard input.\nEach file is analyzed on its own, unless --correlate "
+                        "names logs of the same server to analyze together.",
             epilog=_examples("mazlog analyze /var/log/auth.log", "mazlog analyze /var/log/apache2/ --min-level HIGH",
+                             "mazlog analyze access.log --correlate auth.log syslog",
                              "mazlog analyze auth.log --json -o report.json",
                              "mazlog analyze access.log --navigator -o layer.json --fail-on HIGH",
                              "zcat access.log.*.gz | mazlog analyze - --name access.log"))
     a.add_argument("paths", nargs="*", metavar="PATH", help="log file, directory, or - for standard input")
     a.add_argument("--name", help="file name to report (and to guess the log type from), e.g. with stdin")
+    a.add_argument("--correlate", nargs="+", action="append", metavar="PATH",
+                   help="more logs of the same server: all the logs are analyzed and reported together, so that "
+                        "an incident holds what each log shows of it (the web shell in the access log, the "
+                        "privilege escalation in auth.log)")
     out = a.add_argument_group("output")
     fmt = out.add_mutually_exclusive_group()
     fmt.add_argument("--json", dest="format", action="store_const", const="json",
@@ -523,7 +568,8 @@ def build_parser() -> Parser:
     fmt.add_argument("--navigator", dest="format", action="store_const", const="navigator",
                      help="print a MITRE ATT&CK Navigator layer with the techniques found, scored by severity")
     out.add_argument("-o", "--output", metavar="FILE", help="write what would be printed to FILE instead")
-    out.add_argument("-a", "--all", action="store_true", help="list every incident, not only detected ones")
+    out.add_argument("-a", "--all", action="store_true",
+                     help="also list the other activity: related findings that are not an incident")
     out.add_argument("-q", "--quiet", action="store_true",
                      help="no terminal report and no progress line (use with the exit code)")
     out.add_argument("--trace", action="store_true", help="print every agent message to stderr, and add the "
@@ -532,15 +578,15 @@ def build_parser() -> Parser:
     flt.add_argument("--min-level", type=str.upper, choices=SEVERITY_ORDER, metavar="LEVEL",
                      help="keep only findings of this severity or higher: LOW, MEDIUM, HIGH or CRITICAL")
     flt.add_argument("--from", dest="time_from", metavar="TIME",
-                     help="analyze only events at or after this ISO time, e.g. 2026-11-17T14:00 (as written in "
-                          "the log) or 2026-11-17T14:00:00+01:00")
+                     help="analyze only events at or after this ISO time, e.g. 2026-11-17T14:00 (in the time "
+                          "zone of the logs, normalizer.timezone) or 2026-11-17T14:00:00+01:00")
     flt.add_argument("--to", dest="time_to", metavar="TIME", help="analyze only events at or before this ISO time")
     ex = a.add_argument_group("exit code")
     fo = ex.add_mutually_exclusive_group()
     fo.add_argument("--fail-on", type=str.upper, choices=SEVERITY_ORDER, metavar="LEVEL",
-                    help="exit with 1 when an incident of this severity or higher is detected")
+                    help="exit with 1 when there is an incident of this severity or higher")
     fo.add_argument("--fail-on-incident", dest="fail_on", action="store_const", const=SEVERITY_ORDER[0],
-                    help="exit with 1 when any incident is detected (same as --fail-on LOW)")
+                    help="exit with 1 when there is any incident (same as --fail-on LOW)")
     a.set_defaults(func=cmd_analyze, parser_analyze=a)
 
     e = sub(cmds, "explain", [setting], help="show how single log lines are parsed and which rules they concern",

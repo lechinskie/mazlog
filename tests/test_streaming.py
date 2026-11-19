@@ -76,7 +76,7 @@ def test_source_reports_a_log_that_changes(tmp_path):
 def test_web_time_equals_strptime(ts):
     try:
         dt = datetime.strptime(ts, "%d/%b/%Y:%H:%M:%S %z")
-        want = (dt.isoformat(), dt.timestamp(), dt.strftime("%H:%M"), dt.weekday())
+        want = (dt.astimezone(timezone.utc).isoformat(), dt.timestamp(), dt.strftime("%H:%M"), dt.weekday())
     except ValueError:
         want = None
     assert P._web_time(ts) == want
@@ -89,10 +89,33 @@ def test_syslog_time_equals_datetime(mon, day, time):
     for year in (2023, 2024):
         try:
             dt = datetime(year, P._MONTHS[mon], int(day), *map(int, time.split(":")))
-            want = (dt.isoformat(), dt.replace(tzinfo=timezone.utc).timestamp(), dt.strftime("%H:%M"), dt.weekday())
+            utc = dt.replace(tzinfo=timezone.utc)
+            want = (utc.isoformat(), utc.timestamp(), dt.strftime("%H:%M"), dt.weekday())
         except (KeyError, ValueError):
             want = None
         assert P._syslog_time(year, mon, day, time) == want
+
+
+def test_times_without_an_offset_are_read_in_the_zone_of_the_logs():
+    """Every event time is in UTC; the time of day and the weekday stay as written, for the business hours."""
+    try:
+        P.use_zone("America/Sao_Paulo")  # UTC-3, no daylight saving time since 2019
+        ev = P.parse_syslog(1, "Nov 16 22:30:05 host sshd[1]: Accepted password for ana from 10.0.0.9 port 1 ssh2", 2026)
+        assert (ev.timestamp, ev.local_time, ev.weekday) == ("2026-11-17T01:30:05+00:00", "22:30", 0)
+        app = P.parse_app(1, "2026-11-16 22:30:05,250 ERROR boom")
+        assert app.timestamp == "2026-11-17T01:30:05.250000+00:00" and app.epoch == ev.epoch + 0.25
+        # a time written with an offset does not depend on the zone
+        assert P.parse_app(1, "2026-11-16T22:30:05+02:00 ERROR boom").timestamp == "2026-11-16T20:30:05+00:00"
+        web = P.parse_web(1, '10.0.0.9 - - [16/Nov/2026:22:30:05 -0300] "GET / HTTP/1.1" 200 5')
+        assert web.timestamp == "2026-11-17T01:30:05+00:00" and web.epoch == ev.epoch
+        P.use_zone("+07:00")
+        assert P.parse_syslog(1, "Nov 17 08:30:05 host su: (to dvwa) www-data on pts/0", 2026).timestamp \
+            == "2026-11-17T01:30:05+00:00"
+    finally:
+        P.use_zone("UTC")
+    for bad in ("Mars/Phobos", "+7", ""):
+        with pytest.raises(ValueError):
+            P.zone(bad)
 
 
 # ------------------------------------------------------------------ blocks parsed apart
@@ -231,7 +254,7 @@ def test_a_script_without_main_guard_runs_once(samples, tmp_path):
         "from mazlog.pipeline import analyze_sync\n"
         "n.SMALL_LOG_LINES = 0\n"
         "report = analyze_sync(Path(sys.argv[1]), cfg={'normalizer': {'workers': 2}})\n"
-        "print('analyzed', report['summary']['events'], report['summary']['incidents_detected'])\n")
+        "print('analyzed', report['summary']['events'], report['summary']['incidents'])\n")
     src = str(Path(normalizer.__file__).parents[2])
     done = subprocess.run([sys.executable, str(script), str(samples / "web_attack.log")], capture_output=True, text=True,
                           env={**os.environ, "PYTHONPATH": src})
@@ -266,7 +289,7 @@ def test_cli_reads_standard_input_through_a_temporary_file(samples, tmp_path, mo
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     assert cli(["analyze", "-", "--name", "auth.log", "--set", "normalizer.default_year=2026", "--json", "-o", str(out)]) == 0
     report = json.loads(out.read_text())
-    assert report["run"]["filename"] == "auth.log" and report["summary"]["incidents_detected"] >= 1
+    assert report["run"]["filename"] == "auth.log" and report["summary"]["incidents"] >= 1
     assert report["run"]["lines"] == len(data.splitlines())
     assert [p.name for p in tmp_path.iterdir()] == ["r.json"]
     capsys.readouterr()

@@ -11,7 +11,7 @@ from mazlog.agents import Agent, InputError, validate_input
 from mazlog.bus import REQUEST, Bus
 from mazlog.cli import main as cli
 from mazlog.pipeline import analyze_sync
-from mazlog.report import to_json, to_text
+from mazlog.report import findings, to_json, to_text
 from scenarios import evaluate_dir, generate
 
 ORIG = ["line one", "Nov 17 02:10:05 web01 sshd[1]: Failed password for root from 1.2.3.4 port 1 ssh2"]
@@ -166,7 +166,6 @@ def test_ssh_incident_is_correlated(samples):
     rep = analyze_sync((samples / "ssh_compromise.log").read_text(), "ssh_compromise.log",
                        {"normalizer": {"default_year": 2026}})
     inc = rep["incidents"][0]
-    assert inc["incident_detected"]
     assert {"syslog_ssh_brute_force", "syslog_sudo_after_failures", "syslog_off_hours_login"} <= set(inc["rules"])
     assert {"T1110.001", "T1078", "T1548.003"} <= {m["id"] for m in inc["mitre"]}
     # the daytime CI login with the same account is not pulled in (outside the correlation window)
@@ -246,12 +245,11 @@ def test_config_changes_behaviour(samples):
     base = {"normalizer": {"default_year": 2026}}
     strict = copy.deepcopy(base)
     strict["rules"] = {"syslog_ssh_brute_force": {"threshold": 50}, "syslog_sudo_after_failures": {"enabled": False}}
-    rules = {f["rule"] for i in analyze_sync(text, "a.log", strict)["incidents"] for f in i["findings"]}
+    rules = {f["rule"] for f in findings(analyze_sync(text, "a.log", strict))}
     assert "syslog_ssh_brute_force" not in rules and "syslog_sudo_after_failures" not in rules
     loose = copy.deepcopy(base)
     loose["rules"] = {"syslog_ssh_brute_force": {"threshold": 3, "window_s": 3600}}
-    rules = [f for i in analyze_sync(text, "a.log", loose)["incidents"] for f in i["findings"]
-             if f["rule"] == "syslog_ssh_brute_force"]
+    rules = [f for f in findings(analyze_sync(text, "a.log", loose)) if f["rule"] == "syslog_ssh_brute_force"]
     assert any("198.51.100.7" in f["entities"]["ips"] for f in rules)
 
 
@@ -268,33 +266,43 @@ def test_audit_lists_the_findings_of_each_detector_in_order(samples):
 
 
 # ------------------------------------------------------------------ reports
-def test_terminal_report_has_one_line_per_finding(samples):
+def test_terminal_report_is_a_timeline_per_incident(samples):
     rep = analyze_sync((samples / "web_attack.log").read_text(), "web_attack.log", extra_findings=fabricated)
     text = to_text(rep)
-    inc, other = rep["incidents"][0], rep["incidents"][-1]
-    shown = [i for i in rep["incidents"] if i["incident_detected"]]
-    assert text.startswith("web_attack.log: 1 incident detected, ")
-    assert f"{inc['id']}  {inc['severity']}  {inc['start_ts']} .. {inc['end_ts']}  192.0.2.77\n" in text
+    (inc,), other = rep["incidents"], rep["other_activity"][0]
+    assert text.startswith(f"web_attack.log: 1 incident, other activity in {len(rep['other_activity'])} groups "
+                           "(--all lists them)\n")
+    assert "\nINC-001  HIGH  2026-11-17 14:02:00 .. 14:25:46 UTC\n  who:  192.0.2.77\n\n" in text
+    times = []
     for f in inc["findings"]:
-        assert f"  {f['rule']}: {f['description']}\n" in text
+        stage = (f["tactics"] or [f["category"]])[0]
+        assert f"  {f['first_ts'][11:19]}  {stage}\n    {f['rule']}: {f['description']}\n" in text
         assert not any(e["text"] in text for e in f["evidence"])
+        times.append(f["first_ts"])
+    assert times == sorted(times) and "logs:" not in text
+    assert "  14:25:31  Initial Access\n    web_sql_injection: 2 requests from 192.0.2.77" in text
     assert "Verifier rejected 2 findings: T-1, T-3\n" in text
-    # the header; per incident a blank line, its header and its findings; the Verifier's two lines
-    assert len(text.splitlines()) == 1 + sum(2 + len(i["findings"]) for i in shown) + 2
+    # the header; a blank line, the incident's two header lines, a blank line and two lines per finding;
+    # the Verifier's two lines
+    assert len(text.splitlines()) == 1 + 4 + 2 * len(inc["findings"]) + 2
     assert other["id"] not in text
-    assert f"{other['id']}  {other['severity']}" in to_text(rep, show_all=True)
+    everything = to_text(rep, show_all=True)
+    assert "\nOther activity (below the incident criteria):\n" in everything
+    assert f"\n{other['id']}  {other['severity']}  " in everything and "(--all lists them)" not in everything
 
 
 def test_json_report_holds_no_internal_fields(samples):
     rep = analyze_sync((samples / "web_attack.log").read_text(), "web_attack.log")
     out = to_json(rep)
-    assert set(out) == {"generated_at", "summary", "run", "incidents", "audit"}
+    assert set(out) == {"generated_at", "summary", "run", "incidents", "other_activity", "audit"}
     assert set(out["run"]) == {"filename", "log_type", "lines", "start_ts", "end_ts", "run_id", "elapsed_s"}
     assert set(out["summary"]) == {"findings_total", "verified", "corrected", "rejected", "incidents",
-                                   "incidents_detected", "events"}
+                                   "other_activity", "events"}
     inc = out["incidents"][0]
-    assert set(inc) == {"id", "severity", "confidence", "incident_detected", "rules", "entities", "mitre",
-                        "start_ts", "end_ts", "findings"}
+    assert set(inc) == set(out["other_activity"][0]) == {"id", "severity", "confidence", "rules", "entities",
+                                                         "mitre", "start_ts", "end_ts", "findings"}
+    assert inc["id"] == "INC-001" and out["other_activity"][0]["id"] == "ACT-001"
+    assert inc["findings"][0]["first_ts"].endswith("+00:00")
     assert not {"first_epoch", "last_epoch"} & set(inc["findings"][0])
     assert inc["findings"][0]["evidence"] == rep["incidents"][0]["findings"][0]["evidence"]
     assert "first_epoch" in rep["incidents"][0]["findings"][0] and "stages" in rep["run"]
@@ -317,7 +325,7 @@ def test_cli_analyze(samples, tmp_path, capsys):
     out = tmp_path / "r.json"
     assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "--json", "-o", str(out)]) == 0
     rep = json.loads(out.read_text())
-    assert rep["summary"]["incidents_detected"] >= 1 and "trace" not in rep and "config" not in rep
+    assert rep["summary"]["incidents"] >= 1 and "trace" not in rep and "config" not in rep
     assert "stages" not in rep["run"] and "first_epoch" not in rep["incidents"][0]["findings"][0]
     assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "--json", "-o", str(out), "--trace"]) == 0
     rep = json.loads(out.read_text())

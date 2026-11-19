@@ -19,11 +19,12 @@ from pathlib import Path
 from typing import Any
 
 from .detectors import DETECTORS
+from .parsers import zone
 from .rules import Rule, RuleError, builtin_rules, load_rules
 
 DEFAULT_CONFIG_FILE = "mazlog.config.json"
 USER_RULES_DIR = "rules.d"
-TYPES = ("int", "float", "bool", "str", "time", "regex", "list[str]", "list[int]", "list[regex]", "list[cidr]")
+TYPES = ("int", "float", "bool", "str", "time", "timezone", "regex", "list[str]", "list[int]", "list[regex]", "list[cidr]")
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,10 @@ SETTINGS: list[Field] = [
     Field("normalizer.drop_debug", True, "bool", "Drop DEBUG lines", "DEBUG lines are not analyzed."),
     Field("normalizer.default_year", 0, "int", "Year for syslog lines",
           "Classic syslog timestamps have no year. 0 = current year.", 0, 9999),
+    Field("normalizer.timezone", "UTC", "timezone", "Time zone of the logs",
+          "Zone of the log times written without a UTC offset (classic syslog, most application and database "
+          "logs): UTC, an IANA name such as America/Sao_Paulo, or a fixed offset such as -03:00. Every time "
+          "is reported in UTC."),
     Field("normalizer.workers", 0, "int", "Parser processes",
           "Worker processes that parse a log of more than 100000 lines. 0 = one per CPU, at most 8; "
           "1 = parse in the main process.", 0, 64),
@@ -88,7 +93,16 @@ SETTINGS: list[Field] = [
           "CRITICAL is kept only when an evidence line contains one of these: a crash, data corruption or an "
           "outage.", source=LE_GUARD),
     Field("relator.correlation_window_s", 600, "int", "Correlation window (s)",
-          "Findings that share an IP or a user and are closer than this form one incident.", 1, 604800),
+          "Findings that share an IP or a user and are closer than this belong together.", 1, 604800),
+    Field("relator.session_timeout_s", 125, "int", "Attack session timeout (s)",
+          "With --correlate: web requests and what they cause in another log of the server belong together "
+          "when the effect starts during the requests or at most this long after them. That is a web shell "
+          "or an injected command, then activity of a web server account in a system log; and SQL "
+          "injection, then SQL errors in a database or application log.", 1, 86400,
+          "Valeur et al., IEEE TDSC 2004, Section 4.8"),
+    Field("relator.web_accounts", ["www-data", "apache", "apache2", "httpd", "nginx", "tomcat"], "list[str]",
+          "Web server accounts",
+          "The system accounts the web server and its applications run as."),
 ]
 
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -148,10 +162,12 @@ def _coerce(f: Field, value: Any) -> Any:
                 raise ValueError("expected integer")
         elif t == "float":
             v = float(value)
-        elif t in ("str", "time", "regex"):
+        elif t in ("str", "time", "timezone", "regex"):
             v = str(value).strip()
             if t == "time" and not _TIME_RE.match(v):
                 raise ValueError("expected HH:MM")
+            if t == "timezone":
+                zone(v)
             return _regex(f, v) if t == "regex" else v
         elif t.startswith("list["):
             if isinstance(value, str):
@@ -311,7 +327,7 @@ def override(cfg: dict, assignment: str) -> dict:
         value = json.loads(raw)
     except json.JSONDecodeError:
         value = raw
-    if FIELDS[path].type in ("str", "time", "regex"):
+    if FIELDS[path].type in ("str", "time", "timezone", "regex"):
         value = raw  # keep text as typed
     out = copy.deepcopy(cfg)
     _set(out, path, value)

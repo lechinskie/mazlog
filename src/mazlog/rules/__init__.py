@@ -18,10 +18,11 @@ from typing import Any
 
 from ..detectors import DETECTORS, Context
 from ..events import Event, WebEvent
+from ..governance import TACTICS
 from ..profile import Profile, ProfileSpec
 
 RULES_DIR = Path(__file__).parent
-LOGSOURCES = ("syslog", "web", "app", "any")  # the parser's log types, or "any"
+LOGSOURCES = ("syslog", "web", "app", "db", "any")  # the parser's log types, or "any"
 STATUSES = ("stable", "test", "experimental")
 LEVELS = ("informational", "low", "medium", "high", "critical")
 _ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
@@ -56,6 +57,11 @@ class Rule:
         """ATT&CK technique ids named in the tags, e.g. attack.t1110.001 -> T1110.001."""
         return [t[7:].upper() for t in self.tags if re.match(r"attack\.t\d", t)]
 
+    @property
+    def tactics(self) -> list[str]:
+        """Names of the ATT&CK tactics named in the tags, e.g. attack.initial_access -> Initial Access."""
+        return [TACTICS[t[7:]][1] for t in self.tags if t[7:] in TACTICS]
+
 
 def parse_rule(path: Path) -> Rule:
     def bad(why: str) -> RuleError:
@@ -86,8 +92,9 @@ def parse_rule(path: Path) -> Rule:
     if data["level"] not in LEVELS:
         raise bad(f"level must be one of {', '.join(LEVELS)}")
     for tag in data["tags"]:
-        if not _TAG_RE.match(tag):
-            raise bad(f"tag '{tag}' must look like attack.t1110 or attack.credential_access")
+        if not _TAG_RE.match(tag) or not (re.match(r"attack\.t\d", tag) or tag[7:] in TACTICS):
+            raise bad(f"tag '{tag}' must be an ATT&CK technique or tactic, like attack.t1110 or "
+                      "attack.credential_access")
     detection = data.get("detection")
     if not isinstance(detection, dict) or not isinstance(detection.get("detector"), str):
         raise bad("a [detection] table with a 'detector' is required")

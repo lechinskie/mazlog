@@ -1,8 +1,8 @@
 # mazlog
 
-A multi-agent security log analyzer. Give it a log file. It reports what happened, which IPs and
-accounts were involved and how sure it is. Every finding in the JSON report quotes the log lines it is
-based on.
+A multi-agent security log analyzer. Give it a log file, or the logs of one server together. It reports
+the incidents: what happened and in which order, which IPs and accounts were involved and how sure it is.
+Every finding in the JSON report quotes the log lines it is based on.
 
 It supports these log types:
 
@@ -12,6 +12,7 @@ It supports these log types:
 | Web access (Apache/Nginx combined or common) | `access.log`, `ssl_access_log` | SQL injection, XSS, path traversal, command and code injection, file inclusion, template and JNDI injection, scanners, web shells, exposure of `.env`/`.git`, large downloads, login brute force, 5xx bursts |
 | Application logs | `2026-11-17 10:00:01,123 ERROR ...` | errors and exceptions, with their stack traces |
 | JSON lines | one JSON object per line | the same as application logs |
+| Database server logs | MySQL and MariaDB error and general logs, PostgreSQL logs | login brute force and password spraying, SQL errors that show injection being probed |
 
 Every log type is also checked for event rate spikes and for sources with far more events than the others.
 
@@ -29,11 +30,13 @@ uv venv && uv pip install -e .        # or: python -m venv .venv && .venv/bin/pi
 mazlog analyze /var/log/auth.log
 mazlog analyze access.log.2.gz                     # gzip-compressed logs are read directly
 mazlog analyze /var/log/apache2/ auth.log          # several files; a directory means every log file in it
+mazlog analyze access.log --correlate auth.log     # the logs of one server, as one report
 mazlog analyze ssl_access_log --json -o report.json
 zcat access.log.*.gz | mazlog analyze - --name access.log
 ```
 
 - Each file is analyzed on its own; with several files, the terminal report ends with the total.
+  With `--correlate`, the logs are reported together: see [Logs of one server](#logs-of-one-server).
 - In a directory, mazlog takes the files whose extension is accepted (`coordinator.allowed_extensions`,
   also when compressed with gzip), in every subdirectory, and skips hidden files.
 - Standard input is copied to a temporary file first, because the log is read more than once; a gzip file
@@ -43,19 +46,27 @@ zcat access.log.*.gz | mazlog analyze - --name access.log
 Sample output:
 
 ```
-access.log: 1 incident detected, 5 not detected (--all lists them)
+access.log: 1 incident, other activity in 5 groups (--all lists them)
 
-INC-001  HIGH  2026-11-17T14:02:00+00:00 .. 2026-11-17T14:25:46+00:00  192.0.2.77
-  web_login_brute_force: 6 refused web logins from 192.0.2.77 on /api/auth/login (peak 6 in 60s), followed by 1 successful login.
-  web_sensitive_file: 2 successful requests by 192.0.2.77 for 2 paths (94.2 MB): /.env, /storage/logs/laravel.log.
-  web_sql_injection: 2 requests from 192.0.2.77 carrying SQL Injection payloads; HTTP [200]: server answered with success.
+INC-001  HIGH  2026-11-17 14:02:00 .. 14:25:46 UTC
+  who:  192.0.2.77
+
+  14:02:00  Credential Access
+    web_login_brute_force: 6 refused web logins from 192.0.2.77 on /api/auth/login (peak 6 in 60s), followed by 1 successful login.
+  14:05:00  Credential Access
+    web_sensitive_file: 2 successful requests by 192.0.2.77 for 2 paths (94.2 MB): /.env, /storage/logs/laravel.log.
+  14:25:31  Initial Access
+    web_sql_injection: 2 requests from 192.0.2.77 carrying SQL Injection payloads; HTTP [200]: server answered with success.
   ...
 ```
 
-- Each incident shows its id, severity, time window, the IPs and accounts involved, and one line per
-  finding: the rule and what happened.
-- An incident is **detected** when its severity is HIGH or CRITICAL and the Verifier did not reject any of
-  its findings. Only detected incidents are listed; `--all` lists the others too.
+- Findings that share an IP or an account and are close in time form a group. A group is an **incident**
+  when its severity is HIGH or CRITICAL and the Verifier rejected none of its findings. The other groups
+  are **other activity**, such as a scan that found nothing; `--all` lists them too.
+- An incident shows its id, severity, time span, and the IPs and accounts involved. Then its findings in
+  the order they happened, each with its time, the stage of the attack (the MITRE ATT&CK tactic of the
+  rule) and, on the next line, the rule and what happened.
+- Every time is in UTC. See [Times](#times).
 - The evidence, the log lines each finding is based on, is in the JSON report.
 
 | Option | Effect |
@@ -66,10 +77,11 @@ INC-001  HIGH  2026-11-17T14:02:00+00:00 .. 2026-11-17T14:25:46+00:00  192.0.2.7
 | `--from TIME`, `--to TIME` | analyze only the events inside this time window |
 | `--set PATH=VALUE` | override a setting for this run only (repeatable) |
 | `--name NAME` | the file name to report, e.g. with standard input (one input only) |
-| `-a`, `--all` | list every incident, not only detected ones |
+| `--correlate PATH ...` | more logs of the same server; all the logs are analyzed and reported together |
+| `-a`, `--all` | also list the other activity |
 | `-q`, `--quiet` | no terminal report and no progress line (use with the exit code) |
-| `--fail-on LEVEL` | exit with 1 when an incident of this severity or higher is detected (for cron or CI) |
-| `--fail-on-incident` | exit with 1 when any incident is detected (same as `--fail-on LOW`) |
+| `--fail-on LEVEL` | exit with 1 when there is an incident of this severity or higher (for cron or CI) |
+| `--fail-on-incident` | exit with 1 when there is any incident (same as `--fail-on LOW`) |
 | `--trace` | print every agent message to stderr, and add the messages and the settings to the JSON report |
 
 Options common to every command, before or after it:
@@ -82,7 +94,7 @@ Options common to every command, before or after it:
 
 Exit codes:
 - 0: the command finished;
-- 1: an incident at or above `--fail-on` was detected, or a case of `mazlog rules test` failed;
+- 1: there is an incident at or above `--fail-on`, or a case of `mazlog rules test` failed;
 - 2: bad input or configuration. With several files, a file that cannot be read is reported and skipped,
   the others are analyzed, and the exit code is 2.
 
@@ -97,6 +109,67 @@ mazlog analyze /var/log/auth.log --fail-on HIGH > /tmp/mazlog.txt \
   || mail -s "mazlog: incident on $(hostname)" secops@example.org < /tmp/mazlog.txt
 ```
 
+### Logs of one server
+
+An attack usually leaves traces in more than one log: the web shell in the access log, the privilege
+escalation in `auth.log`. `--correlate` analyzes the logs together and reports each incident once, with
+what every log shows of it.
+
+```
+$ mazlog analyze access.log --correlate auth.log
+2 logs (access.log, auth.log): 1 incident, other activity in 2 groups (--all lists them)
+
+INC-001  HIGH  2022-01-24 03:57:01 .. 04:38:06 UTC
+  who:  172.19.131.174, jhall, www-data
+  logs: access.log, auth.log
+
+  03:57:01  access.log  Reconnaissance
+    web_scan_404: 7619 HTTP 404 responses for 172.19.131.174 (peak 7613 in 60s): content discovery / scanning without a clear payload.
+  03:58:23  access.log  Persistence
+    web_shell: 33 successful requests by 172.19.131.174 to the script /wp-content/uploads/2022/01/ekmkimzkps-1642996700.9285.php, ...
+  04:37:40  auth.log    Privilege Escalation
+    syslog_service_account_escalation: Service account 'www-data' switched (su) to 'jhall'; then 'jhall' ran 2 sudo commands as ['root']: list; /bin/cat /etc/shadow.
+```
+
+- Give every log after `--correlate`, or some before it: `mazlog analyze access.log --correlate auth.log syslog`.
+  The logs must be of the same server. A directory means every log file in it.
+- Findings of different logs belong together when they share an IP or an account and are at most
+  `relator.correlation_window_s` apart, as inside one log.
+- A request and what it causes on the server share neither, so two more links exist. Both need the effect
+  to start during the requests or at most `relator.session_timeout_s` (125 s) after them:
+  - a web shell or an injected command that worked, then an account of the web server
+    (`relator.web_accounts`: `www-data`, `apache`, `nginx`, ...) acting in a system log;
+  - SQL injection in the access log, then SQL errors in the database or application log.
+
+  When several clients sent such requests, the effect goes to the one whose requests came last before it.
+- The logs must agree on the time. Set `normalizer.timezone` when some of them write local time; mazlog
+  warns when logs of different kinds are far apart in time. See [Times](#times).
+- Classic syslog lines have no year. Unless `normalizer.default_year` is set, mazlog takes the year the
+  other logs write.
+- `--json`, `--ecs` and `--navigator` give one report for all the logs. In the JSON report `run.logs` lists
+  the logs, every finding and audit record has a `log` field, and the evidence line numbers are those of
+  that log.
+
+The groups follow Valeur et al., "A Comprehensive Approach to Intrusion Detection Alert Correlation"
+(IEEE TDSC, 2004): findings with the same source or target that are close in time form an attack thread,
+and a network alert followed by a host alert on the same service forms an attack session. The incident
+criteria follow NIST SP 800-61r3, where an incident is declared when adverse events meet defined criteria.
+
+### Times
+
+- Every time in a report is in UTC.
+- A log time written with a UTC offset (access logs, ISO 8601 times with `Z` or `+01:00`) is converted.
+- A log time written without one (classic syslog, most application and database logs) is read in
+  `normalizer.timezone`: `UTC` by default, an IANA name such as `America/Sao_Paulo`, or a fixed offset
+  such as `-03:00`. PostgreSQL zone abbreviations other than UTC and GMT (CEST, EST, ...) name no single
+  zone and are read the same way.
+- The business hours of `syslog_off_hours_login` are compared with the time as written in the log.
+
+```bash
+mazlog analyze access.log --correlate auth.log --set normalizer.timezone=America/Sao_Paulo
+mazlog config set normalizer.timezone=America/Sao_Paulo      # for every run
+```
+
 ### Output formats
 
 With several files, `--json` gives `{"summary": ..., "reports": [...]}`: the totals, then the report of each
@@ -104,19 +177,22 @@ file as described below. The ECS lines of all files follow each other, and one N
 
 - `--json`: the full report.
   - `run`: file name, log type, line count, time of the first and last event, and the filters used.
-  - `summary`: counts of events, findings, incidents and Verifier outcomes.
-  - `incidents`: each with its findings, and each finding with its evidence lines (line number and text).
+  - `summary`: counts of events, findings, incidents, groups of other activity and Verifier outcomes.
+  - `incidents`: each with its findings in time order, and each finding with its rule, ATT&CK techniques
+    and tactics, and evidence lines (line number and text).
+  - `other_activity`: the groups of findings that are not an incident, in the same form.
   - `audit`: what the Verifier checked and changed for every finding.
   - `config`, `trace`: the settings in effect and the messages the agents exchanged, only with `--trace`.
 - `--ecs`: one JSON object per line and per finding, for Elastic or OpenSearch.
   - `@timestamp`, `event.start`, `event.end`: first and last event of the finding.
   - `event.kind` is `alert`; `event.severity` is 1 (LOW) to 4 (CRITICAL).
   - `rule.id`, `rule.name`, `message`, `log.file.path`.
-  - `threat.framework`, `threat.technique.id`/`name`/`reference`, and `threat.technique.subtechnique.*` for
-    sub-techniques such as T1110.001.
+  - `threat.framework`, `threat.tactic.id`/`name`, `threat.technique.id`/`name`/`reference`, and
+    `threat.technique.subtechnique.*` for sub-techniques such as T1110.001.
   - `source.ip` and `user.name` when the finding has exactly one; `related.ip` and `related.user` list all.
   - `url.path` when every evidence line requests the same path.
-  - `mazlog.incident_id`, `mazlog.incident_detected`, `mazlog.finding_id`, `mazlog.tier`, `mazlog.confidence`.
+  - `mazlog.incident_id`, or `mazlog.activity_id` for a finding of other activity; `mazlog.finding_id`,
+    `mazlog.tier`, `mazlog.confidence`.
 - `--navigator`: a layer for the [ATT&CK Navigator](https://mitre-attack.github.io/attack-navigator/)
   (layer format 4.5, domain `enterprise-attack`). Each technique found is scored by the highest severity of
   its findings, 1 (LOW) to 4 (CRITICAL), and its comment names the rules.
@@ -129,17 +205,17 @@ mazlog analyze access.log --min-level HIGH --ecs          # ECS lines on standar
 
 ### Filters
 
-- `--min-level LEVEL` removes the findings below that severity, and the incidents left without a finding,
-  from the terminal report and from every written file. An incident that loses findings keeps its id.
+- `--min-level LEVEL` removes the findings below that severity, and the incidents and other groups left
+  without a finding, from the terminal report and from every written file. An incident that loses
+  findings keeps its id.
   The `audit` section of the JSON report still covers every finding. `--fail-on` counts only the incidents
   that remain.
 - `--from TIME` and `--to TIME` restrict the analysis to the events inside the window; both bounds are
   inclusive. Events outside it are not analyzed at all, so thresholds and statistics see only the window.
   - `TIME` is ISO 8601: `2026-11-17`, `2026-11-17T14:00` or `2026-11-17T14:00:00+01:00`. A date alone means
     00:00 of that day.
-  - A time without a UTC offset is compared with the time as written in the log. A time with an offset
-    (or `Z`) is compared as an instant; log times without an offset are then read as UTC.
-    Give both bounds in the same form.
+  - A time without a UTC offset is a time of `normalizer.timezone`, like the log times written without
+    one. See [Times](#times).
   - A line without a time of its own, such as a stack-trace line, follows the line before it.
   - Evidence keeps the line numbers of the original file.
   - The window is applied to a temporary copy of the log, which needs as much disk space as the log.
@@ -154,7 +230,7 @@ $ mazlog explain 'Nov 17 02:10:05 web01 sshd[4242]: Failed password for invalid 
 line 1: Nov 17 02:10:05 web01 sshd[4242]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2
   log type: syslog
   event: auth_failure
-  time: 2026-11-17T02:10:05
+  time: 2026-11-17T02:10:05+00:00
   severity: WARN
   source_ip: 203.0.113.45
   user: admin
@@ -206,7 +282,9 @@ The settings you will most likely tune:
 | `rules.syslog_unknown_ip_login.allowlist` | empty (rule inactive) | networks that count as known |
 | `rules.web_sensitive_file.patterns` | `.env`, `.git/`, `*.sql`, ... | paths that must never be served |
 | `rules.any_rate_spike.z_threshold` / `rules.any_source_outlier.z_threshold` | 3.0 | how unusual a window or a source must be |
-| `relator.correlation_window_s` | 600 | findings closer than this, sharing an IP or user, form one incident |
+| `relator.correlation_window_s` | 600 | findings closer than this, sharing an IP or user, belong together |
+| `relator.session_timeout_s` / `relator.web_accounts` | 125 / `www-data`, `apache`, ... | with `--correlate`: how long after a request its effect in another log still belongs to it, and the accounts the web server runs as |
+| `normalizer.timezone` | UTC | the zone of log times written without a UTC offset |
 | `coordinator.max_file_mb` | 10240 | largest accepted file; it may be larger than the memory of the machine |
 | `normalizer.workers` | 0 | processes that parse a log of more than 100,000 lines: 0 = one per CPU, at most 8; 1 = none |
 
@@ -224,13 +302,14 @@ mazlog rules test web_sql_injection    # of one rule
 ```
 
 A rule is one TOML file, `src/mazlog/rules/<logsource>/<id>.toml`, where the logsource is `syslog`, `web`,
-`app`, or `any` for rules that work on every log type; the id starts with the logsource.
+`app`, `db`, or `any` for rules that work on every log type; the id starts with the logsource.
 
 | Log source | Rules |
 |---|---|
 | syslog | `syslog_ssh_brute_force`, `syslog_service_brute_force`, `syslog_sudo_after_failures`, `syslog_service_account_escalation`, `syslog_account_created`, `syslog_privileged_group_add`, `syslog_password_change`, `syslog_off_hours_login`, `syslog_unknown_ip_login`, `syslog_process_crash` |
 | web | `web_scan_404`, `web_scanner_user_agent`, `web_sql_injection`, `web_xss`, `web_path_traversal`, `web_command_injection`, `web_file_inclusion`, `web_code_injection`, `web_template_injection`, `web_jndi_injection`, `web_sensitive_file`, `web_shell`, `web_shell_known_name`, `web_large_response`, `web_login_brute_force`, `web_error_burst`, `web_server_error` |
-| app | `app_exception` |
+| app | `app_exception`, `app_sql_error` |
+| db | `db_login_brute_force`, `db_sql_error` |
 | any | `any_rate_spike`, `any_source_outlier` |
 
 A rule file:
@@ -256,8 +335,9 @@ window_s = 60
 ```
 
 `tags`, `references` and `falsepositives` are optional. The builtin rules reference the ATT&CK page of each
-technique in their tags and, where one exists, the OWASP Core Rule Set file or the Sigma rule that detects the
-same attack. The rules that report faults instead of attacks (`web_server_error`, `app_exception`,
+technique in their tags and, where one exists, the OWASP Core Rule Set file, the Sigma rule or the CrowdSec
+scenario that detects the same attack. The first tactic in the tags is the stage shown for the rule's
+findings in the terminal report. The rules that report faults instead of attacks (`web_server_error`, `app_exception`,
 `syslog_process_crash`) have no technique. The detectors are in `src/mazlog/detectors/`; each
 declares its parameters with their type and range. The rule file sets their defaults and the configuration
 overrides them:
@@ -347,11 +427,11 @@ windows and its first evidence lines instead of the events.
 | Agent | Role | Corresponds to |
 |---|---|---|
 | 1. Coordinator | validates input, detects the log type, reads the file block by block and sends each block | Hmimou Task Dispatcher, Le Log Segmenter |
-| 2. Normalizer | parses lines into events (ISO 8601 time, severity, IP, user, line number), profiles the log | Le Header/Body/Tail Formatters |
+| 2. Normalizer | parses lines into events (time in UTC, severity, IP, user, line number), profiles the log | Le Header/Body/Tail Formatters |
 | 3. Signature Detector | runs the rules: known attacks and errors, mapped to MITRE ATT&CK | Hmimou Suricata/RegEx stage, Le Forensic Security Analysis |
 | 4. Anomaly Detector | runs the statistical rules: z-scores over time windows and sources | Hmimou Fig. 4 |
 | 5. Verifier | checks evidence word for word, caps confidence, enforces domain isolation, aligns severity | Le Hallucination Guard |
-| 6. Relator | correlates findings by entity and time into incidents, decides which are detected, builds the report | Hmimou Contextual Recommendation, Le Aggregator + Reporting |
+| 6. Relator | groups related findings by entity and time, decides which groups are incidents, builds the report | Hmimou Contextual Recommendation, Le Aggregator + Reporting |
 
 Use from Python:
 
@@ -362,15 +442,22 @@ from mazlog.pipeline import analyze_sync
 cfg = {"rules": {"syslog_ssh_brute_force": {"threshold": 10}}}
 report = analyze_sync(Path("auth.log"), cfg=cfg)
 for inc in report["incidents"]:
-    print(inc["id"], inc["severity"], inc["incident_detected"], inc["entities"])
+    print(inc["id"], inc["severity"], inc["entities"], [f["rule"] for f in inc["findings"]])
 ```
 
-The log is a `Path`, or its content as `bytes` or `str`.
+The log is a `Path`, or its content as `bytes` or `str`. The logs of one server together, as with
+`--correlate`:
+
+```python
+from mazlog.pipeline import correlate_sync
+
+report = correlate_sync([Path("access.log"), Path("auth.log")], {"normalizer": {"timezone": "America/Sao_Paulo"}})
+```
 
 `analyze()`, the async version, also accepts an `observer` callback that receives every agent message as it
 is sent. `mazlog.report.to_json(report)` gives the report as `--json` prints it. To use your own rules from Python, call `mazlog.config.use_rules("rules.d")` first.
 
-### Confidence and detection
+### Confidence and incidents
 
 Every finding has an outcome tier and a confidence. The tiers and the Verifier's checks follow Le et al.
 (Fig. 9-b and Fig. 13); the limits are the `verifier.*` settings.
@@ -389,4 +476,13 @@ The Verifier checks every finding before it reaches the report:
 - an agent may only report on its own domain;
 - CRITICAL requires evidence of a crash, data corruption or an outage.
 
-An incident is detected when its severity is HIGH or CRITICAL and none of its findings was rejected.
+Related findings are an incident when their severity is HIGH or CRITICAL and none of them was rejected.
+
+## Development
+
+```bash
+uv pip install -e '.[dev]' && python -m pytest       # the tests
+python tools/datasets.py                             # download the public datasets into ./datasets
+python tools/evaluate.py                             # score mazlog on them, one log at a time and correlated
+python tools/bench.py                                # wall time and peak memory
+```

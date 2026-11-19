@@ -7,7 +7,7 @@ Regenerate the files and print the scores with:  python tests/scenarios.py [--ou
 Each scenario writes <name>.log and <name>.expected.json:
     required  findings that must be produced (recall)
     optional  findings that are acceptable but not required (e.g. statistical side effects)
-    incidents_detected  expected number of incidents with Incident_Detected = true
+    incidents           expected number of incidents
 Any produced finding that matches neither list counts as a false positive.
 A matcher is {"rule": ..., "entity": ip-or-user (optional), "contains": text in description (optional)}.
 """
@@ -120,7 +120,7 @@ def ssh_compromise(rng: random.Random) -> tuple[str, dict]:
             {"rule": "any_rate_spike", "entity": ip},
             {"rule": "any_source_outlier", "entity": ip},
         ],
-        "incidents_detected": 1,
+        "incidents": 1,
     }
     return "\n".join(s for _, s in lines) + "\n", expected
 
@@ -131,7 +131,7 @@ def benign_auth(rng: random.Random) -> tuple[str, dict]:
     lines.sort(key=lambda x: x[0])
     return "\n".join(s for _, s in lines) + "\n", {
         "description": "Only legitimate activity during business hours (false-positive check).",
-        "config": CFG, "required": [], "optional": [], "incidents_detected": 0}
+        "config": CFG, "required": [], "optional": [], "incidents": 0}
 
 
 def _web(ip: str, t: datetime, method: str, path: str, status: int, size: int, ua: str, ref: str = "-") -> str:
@@ -237,7 +237,7 @@ def web_attack(rng: random.Random) -> tuple[str, dict]:
             {"rule": "any_rate_spike", "entity": scanner},
             {"rule": "any_source_outlier", "entity": scanner},
         ],
-        "incidents_detected": 1,
+        "incidents": 1,
     }
     return "\n".join(s for _, s in lines) + "\n", expected
 
@@ -279,7 +279,7 @@ def app_errors(rng: random.Random) -> tuple[str, dict]:
             {"rule": "app_exception", "contains": "OutOfMemoryError"},
         ],
         "optional": [],
-        "incidents_detected": 3,
+        "incidents": 3,
     }
     return "\n".join(out) + "\n", expected
 
@@ -327,7 +327,7 @@ def matches(f: dict, m: dict) -> bool:
 
 
 def score(report: dict, expected: dict) -> dict[str, Any]:
-    findings = [f for inc in report["incidents"] for f in inc["findings"]]
+    findings = [f for key in ("incidents", "other_activity") for grp in report[key] for f in grp["findings"]]
     required, optional = expected.get("required", []), expected.get("optional", [])
     found_req = [m for m in required if any(matches(f, m) for f in findings)]
     missed = [m for m in required if m not in found_req]
@@ -336,13 +336,13 @@ def score(report: dict, expected: dict) -> dict[str, Any]:
     precision = tp_findings / len(findings) if findings else (1.0 if not required else 0.0)
     recall = len(found_req) / len(required) if required else 1.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-    det = report["summary"]["incidents_detected"]
+    det = report["summary"]["incidents"]
     return {
         "findings": len(findings), "true_positive_findings": tp_findings, "false_positives": len(fps),
         "required": len(required), "required_found": len(found_req),
         "precision": round(precision, 3), "recall": round(recall, 3), "f1": round(f1, 3),
-        "incidents_detected": det, "incidents_expected": expected.get("incidents_detected"),
-        "incidents_ok": det == expected.get("incidents_detected"),
+        "incidents": det, "incidents_expected": expected.get("incidents"),
+        "incidents_ok": det == expected.get("incidents"),
         "missed": missed,
         "false_positive_findings": [{"id": f["id"], "rule": f["rule"], "description": f["description"]} for f in fps],
         "guard": {k: report["summary"][k] for k in ("verified", "corrected", "rejected")},
@@ -387,7 +387,7 @@ def main() -> None:
     res = evaluate_dir(out, config_mod.load(args.config) if args.config else None)
     print(f"{'scenario':<24}{'findings':>9}{'FP':>4}{'req':>6}{'P':>7}{'R':>7}{'F1':>7}  incidents  guard(p/c/r)")
     for name, r in res["scenarios"].items():
-        inc = f"{r['incidents_detected']}/{r['incidents_expected']}" + ("" if r["incidents_ok"] else " !")
+        inc = f"{r['incidents']}/{r['incidents_expected']}" + ("" if r["incidents_ok"] else " !")
         gd = r["guard"]
         print(f"{name:<24}{r['findings']:>9}{r['false_positives']:>4}{r['required_found']:>3}/{r['required']:<2}"
               f"{r['precision']:>7}{r['recall']:>7}{r['f1']:>7}  {inc:<9}  "

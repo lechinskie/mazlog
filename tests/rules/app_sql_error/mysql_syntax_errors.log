@@ -1,0 +1,4 @@
+2026-11-17 14:10:00,101 INFO [http-3] GET /products?id=7 200
+2026-11-17 14:10:03,120 ERROR [http-3] Query failed for client 192.0.2.77: SQLSTATE[42000]: Syntax error or access violation: 1064 You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ''' at line 1
+2026-11-17 14:10:05,480 ERROR [http-4] Query failed for client 192.0.2.77: SQLSTATE[42000]: Syntax error or access violation: 1064 You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'UNION SELECT null' at line 1
+2026-11-17 14:11:00,000 ERROR [worker-1] Payment gateway timeout after 30s

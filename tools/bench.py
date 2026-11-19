@@ -1,8 +1,8 @@
 """Wall time and peak memory of `mazlog analyze` on local logs.
 
-    python bench.py [FILE ...] [--repeat N] [--set PATH=VALUE ...]
+    python tools/bench.py [FILE ...] [--repeat N] [--set PATH=VALUE ...]
 
-Without FILE it runs on the public datasets below (datasets.py downloads them); missing files
+Without FILE it runs on the public datasets below (tools/datasets.py downloads them); missing files
 are skipped. Each run is a fresh process. The time is the best of N runs. "RSS MB" is the peak resident memory
 of the main process; "total MB" is the peak of the main process and its worker processes together (the
 sum of their proportional set sizes, sampled from /proc, so Linux only).
@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FILES = [
     "datasets/ait-lds-v1.1/data/mail.cup.com/apache2/mail.cup.com-access.log",
     "datasets/loghub-full/SSH/SSH.log",

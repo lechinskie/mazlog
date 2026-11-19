@@ -6,6 +6,7 @@ from typing import Any
 
 from . import governance as g
 from .parsers import parse_web
+from .report import GROUPS, findings, log_names
 
 ECS_VERSION = "8.11.0"
 NAVIGATOR_VERSIONS = {"layer": "4.5", "navigator": "5.1.0"}
@@ -19,7 +20,7 @@ def _technique_name(technique: str) -> str | None:
     return next((name.split(":")[0] for tid, name in g.MITRE.items() if tid.startswith(technique + ".")), None)
 
 
-def _threat(techniques: list[str]) -> dict[str, Any]:
+def _threat(techniques: list[str], tactics: list[str]) -> dict[str, Any]:
     """ECS keeps a technique (T1110) and its sub-technique (T1110.001) in separate fields."""
     def fields(ids: list[str]) -> dict[str, Any]:
         out: dict[str, Any] = {"id": ids, "reference": [g.technique_url(t) for t in ids]}
@@ -32,13 +33,17 @@ def _threat(techniques: list[str]) -> dict[str, Any]:
     subs = [t for t in techniques if "." in t]
     if subs:
         technique["subtechnique"] = fields(subs)
-    return {"framework": "MITRE ATT&CK", "technique": technique}
+    threat = {"framework": "MITRE ATT&CK", "technique": technique}
+    if tactics:
+        threat["tactic"] = {"id": [g.TACTIC_ID[t] for t in tactics], "name": tactics}
+    return threat
 
 
 def _categories(finding: dict, logsource: str) -> list[str]:
     """ECS event categories. `logsource` is the rule's: a rule for any log type says nothing about the source."""
     if finding["domain"] == g.SECURITY:
-        return {"web": ["web"], "syslog": ["authentication"]}.get(logsource, []) + ["intrusion_detection"]
+        return {"web": ["web"], "syslog": ["authentication"], "db": ["database"]}.get(logsource, []) \
+            + ["intrusion_detection"]
     return ["web"] if logsource == "web" else ["process"]
 
 
@@ -56,10 +61,12 @@ def _url_path(finding: dict) -> str | None:
 def to_ecs(rep: dict, rules: dict) -> list[dict[str, Any]]:
     """One ECS alert document per finding. `rules` gives the rule titles (config.RULES)."""
     run, docs = rep["run"], []
-    for inc in rep["incidents"]:
-        for f in inc["findings"]:
+    log_types = {log["filename"]: log["log_type"] for log in run.get("logs", [run])}
+    for key, grp in ((key, grp) for key in GROUPS for grp in rep[key]):
+        for f in grp["findings"]:
             rule = rules.get(f["rule"])
-            logsource = rule.logsource if rule else run["log_type"]
+            log = f.get("log", run.get("filename"))
+            logsource = rule.logsource if rule else log_types[log]
             event = {"kind": "alert", "category": _categories(f, logsource), "provider": "mazlog",
                      "severity": SEVERITY_NUMBER[f["severity"]]}
             if f["first_ts"]:
@@ -72,7 +79,7 @@ def to_ecs(rep: dict, rules: dict) -> list[dict[str, Any]]:
                 "rule": {"id": f["rule"], "name": rule.title if rule else f["rule"]},
             }
             if f["mitre"]:
-                doc["threat"] = _threat(f["mitre"])
+                doc["threat"] = _threat(f["mitre"], f.get("tactics", []))
             ips, users = f["entities"]["ips"], f["entities"]["users"]
             if len(ips) == 1:
                 doc["source"] = {"ip": ips[0]}
@@ -83,8 +90,8 @@ def to_ecs(rep: dict, rules: dict) -> list[dict[str, Any]]:
             path = _url_path(f)
             if path:
                 doc["url"] = {"path": path}
-            doc["log"] = {"file": {"path": run["filename"]}}
-            doc["mazlog"] = {"incident_id": inc["id"], "incident_detected": inc["incident_detected"],
+            doc["log"] = {"file": {"path": log}}
+            doc["mazlog"] = {"incident_id" if key == "incidents" else "activity_id": grp["id"],
                              "finding_id": f["id"], "tier": f["tier"], "confidence": f["confidence"]}
             docs.append(doc)
     return docs
@@ -96,11 +103,10 @@ def to_navigator(rep: dict | list[dict]) -> dict[str, Any]:
     reps = rep if isinstance(rep, list) else [rep]
     score: dict[str, int] = {}
     rule_ids: dict[str, set[str]] = {}
-    for inc in (i for r in reps for i in r["incidents"]):
-        for f in inc["findings"]:
-            for t in f["mitre"]:
-                score[t] = max(score.get(t, 0), SEVERITY_NUMBER[f["severity"]])
-                rule_ids.setdefault(t, set()).add(f["rule"])
+    for f in (f for r in reps for f in findings(r)):
+        for t in f["mitre"]:
+            score[t] = max(score.get(t, 0), SEVERITY_NUMBER[f["severity"]])
+            rule_ids.setdefault(t, set()).add(f["rule"])
     parents = {t.split(".")[0] for t in score if "." in t}
     techniques = []
     for t in sorted(set(score) | parents):
@@ -113,9 +119,10 @@ def to_navigator(rep: dict | list[dict]) -> dict[str, Any]:
     starts = [r["run"]["start_ts"] for r in reps if r["run"].get("start_ts")]
     ends = [r["run"]["end_ts"] for r in reps if r["run"].get("end_ts")]
     period = f", {min(starts)} to {max(ends)}" if starts and ends else ""
-    files = ", ".join(r["run"]["filename"] for r in reps)
+    names = [name for r in reps for name in log_names(r["run"])]
+    files = ", ".join(names)
     return {
-        "name": f"mazlog: {files if len(reps) == 1 else f'{len(reps)} files'}",
+        "name": f"mazlog: {files if len(names) == 1 else f'{len(names)} files'}",
         "versions": NAVIGATOR_VERSIONS,
         "domain": "enterprise-attack",
         "description": f"Techniques found by mazlog in {files}{period}. "

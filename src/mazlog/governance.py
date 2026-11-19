@@ -8,8 +8,8 @@ Confidence tiers (Le et al. 2026, Fig. 9-b):
 Audit (Le et al. 2026, Fig. 13, Hallucination Guard): verbatim evidence, no evidence gap,
 not >92 for BLOCKED, not >95 for single-source, never 100, domain isolation,
 CRITICAL only for crashes / data corruption / outages with evidence.
-Detection (Le et al. 2026, Aggregator): an incident is detected only when its severity is HIGH or
-CRITICAL and the audit did not FAIL.
+Incident criteria (Le et al. 2026, Aggregator): related findings are an incident only when their
+severity is HIGH or CRITICAL and the audit did not FAIL (see correlation.py).
 """
 
 from __future__ import annotations
@@ -60,6 +60,26 @@ MITRE = {
     "T1505.003": "Server Software Component: Web Shell",
     "T1059": "Command and Scripting Interpreter",
 }
+
+
+# ATT&CK tactics in the order of the matrix, by the name used in rule tags (attack.<tactic>).
+TACTICS = {
+    "reconnaissance": ("TA0043", "Reconnaissance"),
+    "resource_development": ("TA0042", "Resource Development"),
+    "initial_access": ("TA0001", "Initial Access"),
+    "execution": ("TA0002", "Execution"),
+    "persistence": ("TA0003", "Persistence"),
+    "privilege_escalation": ("TA0004", "Privilege Escalation"),
+    "defense_evasion": ("TA0005", "Defense Evasion"),
+    "credential_access": ("TA0006", "Credential Access"),
+    "discovery": ("TA0007", "Discovery"),
+    "lateral_movement": ("TA0008", "Lateral Movement"),
+    "collection": ("TA0009", "Collection"),
+    "command_and_control": ("TA0011", "Command and Control"),
+    "exfiltration": ("TA0010", "Exfiltration"),
+    "impact": ("TA0040", "Impact"),
+}
+TACTIC_ID = {name: tid for tid, name in TACTICS.values()}
 
 
 def technique_url(technique: str) -> str:

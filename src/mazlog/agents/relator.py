@@ -1,87 +1,13 @@
-"""6. Relator: correlates the verified findings into incidents and builds the report.
-
-Findings that share an IP or a user and are close in time form one incident. An incident is detected when
-its severity is HIGH or CRITICAL and the audit rejected none of its findings (Le et al. 2026, Aggregator).
-"""
+"""6. Relator: correlates the verified findings into incidents and builds the report (see correlation.py)."""
 
 from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
 
-from .. import governance as g
 from ..bus import INFORM, Message
+from ..correlation import correlate, summary
 from .base import COORDINATOR, RELATOR, Agent
-
-
-def correlate(findings: list[dict], window: float) -> list[list[dict]]:
-    """Union-find: two findings belong together when they share an IP or user and their
-    time ranges are at most `window` seconds apart."""
-    parent = list(range(len(findings)))
-
-    def find(i: int) -> int:
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    def close(a: dict, b: dict) -> bool:
-        if a["first_epoch"] is None or b["first_epoch"] is None:
-            return False
-        gap = max(a["first_epoch"], b["first_epoch"]) - min(a["last_epoch"], b["last_epoch"])
-        return gap <= window
-
-    keys = [{("ip", x) for x in f["entities"]["ips"]} | {("user", x) for x in f["entities"]["users"]}
-            for f in findings]
-    for i, a in enumerate(findings):
-        ka = keys[i]
-        if not ka:
-            continue
-        for j in range(i + 1, len(findings)):
-            if not ka.isdisjoint(keys[j]) and close(a, findings[j]):
-                parent[find(i)] = find(j)
-    groups: dict[int, list[dict]] = {}
-    for i, f in enumerate(findings):
-        groups.setdefault(find(i), []).append(f)
-    return list(groups.values())
-
-
-def _sev_max(fs: list[dict]) -> str:
-    return max((f["severity"] for f in fs), key=g.SEVERITY_ORDER.index)
-
-
-def incident_of(findings: list[dict]) -> dict:
-    """One incident from the findings that belong together. The caller gives it an id."""
-    grp = sorted(findings, key=lambda f: (f["first_epoch"] if f["first_epoch"] is not None else float("inf"), f["id"]))
-    sev = _sev_max(grp)
-    audit_ok = all(f.get("audit", {}).get("status") != "FAIL" for f in grp)
-    epochs = [f["first_epoch"] for f in grp if f["first_epoch"] is not None] + \
-             [f["last_epoch"] for f in grp if f["last_epoch"] is not None]
-    return {
-        "severity": sev,
-        "confidence": max(f["confidence"] for f in grp),
-        "incident_detected": sev in ("HIGH", "CRITICAL") and audit_ok,
-        "rules": sorted({f["rule"] for f in grp}),
-        "entities": {"ips": sorted({x for f in grp for x in f["entities"]["ips"]}),
-                     "users": sorted({x for f in grp for x in f["entities"]["users"]})},
-        "mitre": [{"id": t, "name": g.MITRE.get(t, "")} for t in sorted({t for f in grp for t in f["mitre"]})],
-        "start": min(epochs) if epochs else None,
-        "end": max(epochs) if epochs else None,
-        "start_ts": next((f["first_ts"] for f in grp if f["first_ts"]), None),
-        "end_ts": max((f["last_ts"] for f in grp if f["last_ts"]), default=None,
-                      key=lambda s: s or ""),
-        "findings": grp,
-    }
-
-
-def build_incidents(findings: list[dict], cfg: dict) -> list[dict]:
-    incidents = [incident_of(grp) for grp in correlate(findings, cfg["relator"]["correlation_window_s"])]
-    # detected first, then severity, then how many different rules agree (correlation), then confidence
-    incidents.sort(key=lambda i: (not i["incident_detected"], -g.SEVERITY_ORDER.index(i["severity"]),
-                                  -len(i["rules"]), -i["confidence"], i["start"] or 0))
-    for n, inc in enumerate(incidents, 1):
-        inc["id"] = f"INC-{n:03d}"
-    return incidents
 
 
 class Relator(Agent):
@@ -93,17 +19,13 @@ class Relator(Agent):
             return
         findings, audit = c["findings"], c["audit"]
         await self.set_state("working", f"correlating {len(findings)} findings")
-        incidents = await asyncio.to_thread(build_incidents, findings, self.cfg)
-        counts = {s: sum(1 for a in audit if a["status"] == s) for s in ("PASS", "CORRECTED", "FAIL")}
+        incidents, other = await asyncio.to_thread(correlate, findings, self.cfg)
         report = {
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "summary": {
-                "findings_total": len(audit), "verified": counts["PASS"], "corrected": counts["CORRECTED"],
-                "rejected": counts["FAIL"], "incidents": len(incidents),
-                "incidents_detected": sum(1 for i in incidents if i["incident_detected"]),
-            },
+            "summary": summary(audit, incidents, other),
             "incidents": incidents,
+            "other_activity": other,
             "audit": audit,
         }
-        await self.stage_done(incidents=len(incidents))
+        await self.stage_done(incidents=len(incidents), other_activity=len(other))
         await self.send(COORDINATOR, INFORM, {"type": "report", "report": report})

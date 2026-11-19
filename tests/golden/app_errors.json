@@ -4,16 +4,16 @@
   "verified": 3,
   "corrected": 1,
   "rejected": 0,
-  "incidents": 4,
-  "incidents_detected": 3
+  "incidents": 3,
+  "other_activity": 1
  },
- "incidents": [
+ "groups": [
   {
+   "id": "INC-001",
    "rules": [
     "app_exception"
    ],
    "severity": "CRITICAL",
-   "detected": true,
    "findings": [
     {
      "rule": "app_exception",
@@ -32,11 +32,11 @@
    ]
   },
   {
+   "id": "INC-002",
    "rules": [
     "app_exception"
    ],
    "severity": "HIGH",
-   "detected": true,
    "findings": [
     {
      "rule": "app_exception",
@@ -64,11 +64,11 @@
    ]
   },
   {
+   "id": "INC-003",
    "rules": [
     "app_exception"
    ],
    "severity": "HIGH",
-   "detected": true,
    "findings": [
     {
      "rule": "app_exception",
@@ -87,11 +87,11 @@
    ]
   },
   {
+   "id": "ACT-001",
    "rules": [
     "app_exception"
    ],
    "severity": "MEDIUM",
-   "detected": false,
    "findings": [
     {
      "rule": "app_exception",

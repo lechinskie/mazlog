@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from mazlog.pipeline import analyze_sync
+from mazlog.report import groups
 from scenarios import SCENARIOS, generate
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,15 +29,15 @@ def normalized(report: dict) -> dict:
     """The parts of a report that define what was detected (no run ids, timings or free text)."""
     return {
         "summary": {k: report["summary"][k] for k in ("findings_total", "verified", "corrected", "rejected",
-                                                      "incidents", "incidents_detected")},
-        "incidents": [{
-            "rules": inc["rules"], "severity": inc["severity"], "detected": inc["incident_detected"],
+                                                      "incidents", "other_activity")},
+        "groups": [{
+            "id": inc["id"], "rules": inc["rules"], "severity": inc["severity"],
             "findings": [{
                 "rule": f["rule"], "category": f["category"], "tier": f["tier"], "severity": f["severity"],
                 "confidence": f["confidence"], "entities": f["entities"],
                 "evidence_lines": [e["line"] for e in f["evidence"]],
             } for f in inc["findings"]],
-        } for inc in report["incidents"]],
+        } for inc in groups(report)],
     }
 
 

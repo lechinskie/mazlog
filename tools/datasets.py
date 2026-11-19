@@ -1,6 +1,6 @@
-"""Download the public log datasets used by tests/real_datasets.py, tests/test_golden.py and bench.py.
+"""Download the public log datasets used by tools/evaluate.py, tests/test_golden.py and tools/bench.py.
 
-    python datasets.py [--only NAME ...] [--dir DIR]
+    python tools/datasets.py [--only NAME ...] [--dir DIR]
 
 Creates DIR (default: ./datasets) with a .gitignore that keeps it out of git. Files that are already there
 are skipped. Only the Python standard library is used. From the large AIT archives only the needed members
@@ -20,7 +20,7 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 ZENODO = "https://zenodo.org/api/records/{}/files/{}/content"
 LOGHUB = "https://raw.githubusercontent.com/logpai/loghub/master/"
 UA = {"User-Agent": "mazlog-fetch-datasets"}
@@ -216,9 +216,33 @@ def cyberlab(d: Path) -> None:
     tmp.replace(out)
 
 
+def mawa(d: Path) -> None:
+    """Multi-Attacker Web Attack Log Dataset: eight scenarios, each with the access, auth and system logs
+    of one server and a ground truth per attacker. Zenodo 23308212, CC BY 4.0."""
+    for sim in ("sim-1", "sim-2-1", "sim-2-2", "sim-2-3", "sim-3-1", "sim-3-2", "sim-3-3", "sim-4"):
+        if not (d / "mawa" / sim / sim / "log/auth.log").exists():
+            unzip_all(ZENODO.format(23308212, f"{sim}.zip"), d / "mawa" / sim)
+
+
+def database_samples(d: Path) -> None:
+    """MySQL, MariaDB and PostgreSQL server logs: the brute force samples of the CrowdSec hub tests
+    (https://github.com/crowdsecurity/hub, MIT) and the server logs of the Filebeat module tests
+    (https://github.com/elastic/beats, Apache 2.0)."""
+    hub = "https://raw.githubusercontent.com/crowdsecurity/hub/master/.tests/"
+    for test in ("mysql-bf", "mariadb-bf", "mysql-logs", "pgsql-logs", "pgsql-user-enum"):
+        download(f"{hub}{test}/{test}.log", d / "crowdsec-hub" / test / f"{test}.log")
+    beats = "https://raw.githubusercontent.com/elastic/beats/main/filebeat/module/"
+    for name in ("error", "mariadb-10.4.8", "mysql-ubuntu-5.5.53", "mysql-ubuntu-8.0.15", "mysql-darwin-brew-5.7.10"):
+        download(f"{beats}mysql/error/test/{name}.log", d / "filebeat/mysql" / f"{name}.log")
+    for name in ("10-default", "12-default", "13-log-statement-all", "ubuntu-9.5", "9.6-debian-with-slowlog", "11.4"):
+        download(f"{beats}postgresql/log/test/postgresql-{name}.log", d / "filebeat/postgresql" / f"postgresql-{name}.log")
+
+
 DATASETS = {
     "ait-v1": ait_v1,
     "ait-v2": ait_v2,
+    "mawa": mawa,
+    "database-samples": database_samples,
     "organization-x": organization_x,
     "secrepo": secrepo,
     "loghub": loghub,

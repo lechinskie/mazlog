@@ -4,11 +4,12 @@
   "verified": 17,
   "corrected": 2,
   "rejected": 0,
-  "incidents": 6,
-  "incidents_detected": 1
+  "incidents": 1,
+  "other_activity": 5
  },
- "incidents": [
+ "groups": [
   {
+   "id": "INC-001",
    "rules": [
     "web_error_burst",
     "web_large_response",
@@ -17,7 +18,6 @@
     "web_sql_injection"
    ],
    "severity": "HIGH",
-   "detected": true,
    "findings": [
     {
      "rule": "web_login_brute_force",
@@ -167,6 +167,7 @@
    ]
   },
   {
+   "id": "ACT-001",
    "rules": [
     "any_rate_spike",
     "any_source_outlier",
@@ -176,7 +177,6 @@
     "web_xss"
    ],
    "severity": "MEDIUM",
-   "detected": false,
    "findings": [
     {
      "rule": "any_rate_spike",
@@ -313,12 +313,12 @@
    ]
   },
   {
+   "id": "ACT-002",
    "rules": [
     "web_command_injection",
     "web_path_traversal"
    ],
    "severity": "MEDIUM",
-   "detected": false,
    "findings": [
     {
      "rule": "web_command_injection",
@@ -355,11 +355,11 @@
    ]
   },
   {
+   "id": "ACT-003",
    "rules": [
     "web_server_error"
    ],
    "severity": "MEDIUM",
-   "detected": false,
    "findings": [
     {
      "rule": "web_server_error",
@@ -387,11 +387,11 @@
    ]
   },
   {
+   "id": "ACT-004",
    "rules": [
     "web_server_error"
    ],
    "severity": "MEDIUM",
-   "detected": false,
    "findings": [
     {
      "rule": "web_server_error",
@@ -410,11 +410,11 @@
    ]
   },
   {
+   "id": "ACT-005",
    "rules": [
     "web_server_error"
    ],
    "severity": "MEDIUM",
-   "detected": false,
    "findings": [
     {
      "rule": "web_server_error",

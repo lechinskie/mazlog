@@ -1,0 +1,37 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Brute Force",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 74,
+   "mitre": [
+    "T1110.003"
+   ],
+   "entities": {
+    "ips": [
+     "198.51.100.23"
+    ],
+    "users": [
+     "admin",
+     "app",
+     "backup",
+     "deploy",
+     "odoo",
+     "postgres",
+     "test"
+    ]
+   },
+   "evidence_lines": [
+    2,
+    4,
+    6,
+    8,
+    10,
+    12,
+    14
+   ]
+  }
+ ]
+}

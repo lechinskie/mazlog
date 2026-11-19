@@ -1,0 +1,28 @@
+id = "db_sql_error"
+title = "SQL errors in a database log"
+status = "test"
+description = "SQL error messages in a database server log: broken SQL is reaching the database, which is how SQL injection is probed. The log does not show what the client received, so the finding is SUSPICIOUS."
+level = "medium"
+tags = ["attack.initial_access", "attack.t1190"]
+references = [
+    "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
+    "https://attack.mitre.org/techniques/T1190/",
+    "https://github.com/SigmaHQ/sigma/blob/master/rules/application/sql/app_sqlinjection_errors.yml",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/sql-errors.data",
+]
+logsource = "db"
+falsepositives = ["A syntax error in a query the application itself builds, such as an empty IN () list", "A developer or an administration tool typing queries by hand"]
+
+[detection]
+detector = "sql_error_message"
+keywords = [
+    # Sigma "Suspicious SQL Error Messages" (app_sqlinjection_errors.yml): Oracle, MySQL, SQL Server, SQLite
+    'quoted string not properly terminated',
+    'You have an error in your SQL syntax',
+    'Unclosed quotation mark',
+    'near "*": syntax error',
+    'SELECTs to the left and right of UNION do not have the same number of result columns',
+    # OWASP CRS sql-errors.data: PostgreSQL
+    'syntax error at or near',
+    'invalid input syntax for integer:',
+]
