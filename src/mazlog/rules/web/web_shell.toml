@@ -7,6 +7,7 @@ tags = ["attack.persistence", "attack.t1505.003", "attack.execution", "attack.t1
 references = [
     "https://attack.mitre.org/techniques/T1505/003/",
     "https://attack.mitre.org/techniques/T1059/",
+    "https://github.com/nsacyber/Mitigating-Web-Shells",
 ]
 logsource = "web"
 falsepositives = ["Applications that legitimately serve scripts from a media or static directory"]

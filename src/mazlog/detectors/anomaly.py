@@ -62,6 +62,19 @@ def _finding(ctx: Context, rule, category: str, evs: _Sample, z: float, thr: flo
     }
 
 
+def _log_scale(vals: list[float]) -> tuple[float, float, float, float]:
+    """Median, MAD, mean and standard deviation of log counts."""
+    med = statistics.median(vals)
+    return med, statistics.median(abs(v - med) for v in vals), statistics.mean(vals), statistics.pstdev(vals)
+
+
+def _robust_z(v: float, med: float, mad: float, mean: float, sd: float) -> float:
+    """Median/MAD z-score; the classic score when more than half of the values are equal (MAD 0)."""
+    if mad > 0:
+        return 0.6745 * (v - med) / mad
+    return (v - mean) / sd if sd else 0.0
+
+
 @detector(
     Param("window_s", "int", "Window (s)", "Length of the time windows in which events are counted.", 1, 86400),
     Z_THRESHOLD,
@@ -70,7 +83,13 @@ def _finding(ctx: Context, rule, category: str, evs: _Sample, z: float, thr: flo
     agent="anomaly",
 )
 class rate_zscore(RuleRun):
-    """Events per time window, classic z-score across all windows of the log."""
+    """Events per time window. A spike is a window that is an outlier on two scores:
+
+    - the robust (median/MAD) z-score of log(count) across the windows that have events. Alone, on a busy
+      log with a heavy tail, it flags windows only a few times the median;
+    - the classic z-score of the count across every window of the log. Alone, on a sparse log where most
+      windows are empty, it flags every busy minute.
+    """
 
     stream = "events"
 
@@ -89,11 +108,18 @@ class rate_zscore(RuleRun):
         n_windows = hi - lo + 1
         if n_windows < p["min_samples"] or n_windows > 5_000_000:
             return
-        self.mean = mean = sum(counts.get(i, 0) for i in range(lo, hi + 1)) / n_windows
-        sd = math.sqrt(sum((counts.get(i, 0) - mean) ** 2 for i in range(lo, hi + 1)) / n_windows)
-        if sd <= 0:
+        logs = {i: math.log(c) for i, c in counts.items()}
+        self.median, mad, mean, sd = _log_scale(list(logs.values()))
+        score = {i: _robust_z(v, self.median, mad, mean, sd) for i, v in logs.items()}
+        # the classic score over every window of the log, empty ones included
+        total = sum(counts.values())
+        all_mean = total / n_windows
+        all_sd = math.sqrt(max(0.0, sum(c * c for c in counts.values()) / n_windows - all_mean ** 2))
+        if all_sd <= 0:
             return
-        spikes = sorted(i for i, c in counts.items() if c >= p["min_events"] and (c - mean) / sd >= p["z_threshold"])
+        thr = p["z_threshold"]
+        spikes = sorted(i for i, c in counts.items() if c >= p["min_events"] and score[i] >= thr
+                        and (c - all_mean) / all_sd >= thr)
         windows: list[list[int]] = []
         for i in spikes:
             if windows and i == windows[-1][-1] + 1:
@@ -101,7 +127,7 @@ class rate_zscore(RuleRun):
             else:
                 windows.append([i])
         for run in windows:
-            entry = (run, max((counts[i] - mean) / sd for i in run), _Sample(), {})
+            entry = (run, max(score[i] for i in run), _Sample(), {})
             self.runs.append(entry)
             self.run_of.update(dict.fromkeys(run, entry))
 
@@ -134,8 +160,8 @@ class rate_zscore(RuleRun):
             dominant = ip if ip and top.n >= 0.5 * whole.n else None
             out.append(_finding(
                 self.ctx, self.rule, "Anomalous Volume", top if dominant else whole, z, thr,
-                f"{whole.n} events in {len(run) * win}s vs. mean {self.mean:.1f} per {win}s window "
-                f"(z={z:.1f})" + (f"; {top.n} from {dominant}." if dominant else "."),
+                f"{whole.n} events in {len(run) * win}s vs. median {math.exp(self.median):.0f} per {win}s window "
+                f"(robust z on log scale = {z:.1f})" + (f"; {top.n} from {dominant}." if dominant else "."),
                 [dominant] if dominant else []))
         return out
 
@@ -168,16 +194,9 @@ class source_zscore(RuleRun):
         if len(totals) < self.p["min_samples"]:
             return
         logs = {ip: math.log(n) for ip, n in totals.items()}
-        vals = list(logs.values())
-        self.median = med = statistics.median(vals)
-        mad = statistics.median(abs(v - med) for v in vals)
-        sd = statistics.pstdev(vals)
-        mean = statistics.mean(vals)
+        self.median, mad, mean, sd = _log_scale(list(logs.values()))
         for ip, n in totals.items():
-            if mad > 0:
-                z = 0.6745 * (logs[ip] - med) / mad
-            else:
-                z = (logs[ip] - mean) / sd if sd else 0.0
+            z = _robust_z(logs[ip], self.median, mad, mean, sd)
             if z >= thr and n >= min_ev:
                 self.outliers[ip] = (z, _Sample())
 

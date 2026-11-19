@@ -8,8 +8,8 @@ It supports these log types:
 
 | Log | Examples | What it looks for |
 |---|---|---|
-| Syslog | `/var/log/auth.log`, `/var/log/secure` | SSH brute force, a login after failures, sudo abuse, service account escalation, off-hours logins, unknown IPs, crashes |
-| Web access (Apache/Nginx combined or common) | `access.log`, `ssl_access_log` | SQL injection, XSS, path traversal, command injection, scanners, web shells, exposure of `.env`/`.git`, large downloads, login brute force, 5xx bursts |
+| Syslog | `/var/log/auth.log`, `/var/log/secure` | SSH and mail/FTP brute force, password spraying, a login after failures, sudo abuse, service account escalation, new accounts, privileged group and password changes, off-hours logins, unknown IPs, crashes |
+| Web access (Apache/Nginx combined or common) | `access.log`, `ssl_access_log` | SQL injection, XSS, path traversal, command and code injection, file inclusion, template and JNDI injection, scanners, web shells, exposure of `.env`/`.git`, large downloads, login brute force, 5xx bursts |
 | Application logs | `2026-11-17 10:00:01,123 ERROR ...` | errors and exceptions, with their stack traces |
 | JSON lines | one JSON object per line | the same as application logs |
 
@@ -47,7 +47,7 @@ access.log: 1 incident detected, 5 not detected (--all lists them)
 
 INC-001  HIGH  2026-11-17T14:02:00+00:00 .. 2026-11-17T14:25:46+00:00  192.0.2.77
   web_login_brute_force: 6 refused web logins from 192.0.2.77 on /api/auth/login (peak 6 in 60s), followed by 1 successful login.
-  web_sensitive_file: 2 successful downloads of 2 sensitive paths by 192.0.2.77 (94.2 MB): /.env, /storage/logs/laravel.log.
+  web_sensitive_file: 2 successful requests by 192.0.2.77 for 2 paths (94.2 MB): /.env, /storage/logs/laravel.log.
   web_sql_injection: 2 requests from 192.0.2.77 carrying SQL Injection payloads; HTTP [200]: server answered with success.
   ...
 ```
@@ -228,8 +228,8 @@ A rule is one TOML file, `src/mazlog/rules/<logsource>/<id>.toml`, where the log
 
 | Log source | Rules |
 |---|---|
-| syslog | `syslog_ssh_brute_force`, `syslog_sudo_after_failures`, `syslog_service_account_escalation`, `syslog_off_hours_login`, `syslog_unknown_ip_login`, `syslog_process_crash` |
-| web | `web_scan_404`, `web_scanner_user_agent`, `web_sql_injection`, `web_xss`, `web_path_traversal`, `web_command_injection`, `web_sensitive_file`, `web_shell`, `web_large_response`, `web_login_brute_force`, `web_error_burst`, `web_server_error` |
+| syslog | `syslog_ssh_brute_force`, `syslog_service_brute_force`, `syslog_sudo_after_failures`, `syslog_service_account_escalation`, `syslog_account_created`, `syslog_privileged_group_add`, `syslog_password_change`, `syslog_off_hours_login`, `syslog_unknown_ip_login`, `syslog_process_crash` |
+| web | `web_scan_404`, `web_scanner_user_agent`, `web_sql_injection`, `web_xss`, `web_path_traversal`, `web_command_injection`, `web_file_inclusion`, `web_code_injection`, `web_template_injection`, `web_jndi_injection`, `web_sensitive_file`, `web_shell`, `web_shell_known_name`, `web_large_response`, `web_login_brute_force`, `web_error_burst`, `web_server_error` |
 | app | `app_exception` |
 | any | `any_rate_spike`, `any_source_outlier` |
 
@@ -256,7 +256,9 @@ window_s = 60
 ```
 
 `tags`, `references` and `falsepositives` are optional. The builtin rules reference the ATT&CK page of each
-technique in their tags. The detectors are in `src/mazlog/detectors/`; each
+technique in their tags and, where one exists, the OWASP Core Rule Set file or the Sigma rule that detects the
+same attack. The rules that report faults instead of attacks (`web_server_error`, `app_exception`,
+`syslog_process_crash`) have no technique. The detectors are in `src/mazlog/detectors/`; each
 declares its parameters with their type and range. The rule file sets their defaults and the configuration
 overrides them:
 
@@ -271,7 +273,7 @@ mazlog analyze access.log --set rules.web_scan_404.threshold=40     # this run o
 Put rule files in `rules.d/` next to the config file: `./rules.d/` by default, or `/etc/mazlog/rules.d/`
 with `--config /etc/mazlog/mazlog.config.json`. They use the same format and the builtin detectors.
 
-- The file is named `<id>.toml` and the id starts with its logsource, e.g. `rules.d/web_template_injection.toml`.
+- The file is named `<id>.toml` and the id starts with its logsource, e.g. `rules.d/web_nosql_injection.toml`.
 - A file whose id is a builtin rule's id replaces that rule. To change more than a parameter of a builtin
   rule, copy its file from `src/mazlog/rules/` into `rules.d/` and edit the copy.
 - Your rules get settings like the builtin ones (`rules.<id>.enabled`, `rules.<id>.<parameter>`) and appear
@@ -279,20 +281,21 @@ with `--config /etc/mazlog/mazlog.config.json`. They use the same format and the
 - An invalid file stops mazlog with the file name and the reason.
 
 ```toml
-# rules.d/web_template_injection.toml
-id = "web_template_injection"
-title = "Web template injection"
+# rules.d/web_nosql_injection.toml
+id = "web_nosql_injection"
+title = "Web NoSQL injection"
 status = "experimental"
-description = "Template expressions in the request target."
+description = "MongoDB query operators in the request parameters."
 level = "high"
 tags = ["attack.initial_access", "attack.t1190"]
+references = ["https://attack.mitre.org/techniques/T1190/"]
 logsource = "web"
 
 [detection]
 detector = "url_payload"
-category = "Template Injection"
+category = "NoSQL Injection"
 blocked_statuses = [403, 406, 429, 444]
-patterns = ['\{\{.*\}\}', '\$\{.*\}']
+patterns = ['\[\$(?:ne|gt|lt|regex|where)\]']
 ```
 
 ### Rule fixtures
@@ -317,15 +320,15 @@ named after its id, with two files per case:
 Fixtures of your own rule go next to it:
 
 ```
-rules.d/web_template_injection.toml
-rules.d/web_template_injection/expression.log
-rules.d/web_template_injection/expression.json
+rules.d/web_nosql_injection.toml
+rules.d/web_nosql_injection/operator.log
+rules.d/web_nosql_injection/operator.json
 ```
 
 ```
-$ mazlog rules test web_template_injection
-web_template_injection  (rules.d/web_template_injection)
-  pass  expression
+$ mazlog rules test web_nosql_injection
+web_nosql_injection  (rules.d/web_nosql_injection)
+  pass  operator
 1 case for 1 rule: 1 passed, 0 failed
 ```
 

@@ -1,0 +1,33 @@
+id = "web_template_injection"
+title = "Web template injection"
+status = "stable"
+description = "Template and expression-language syntax in the request target ({{...}}, ${...}, <%= ... %>, #{...}, @(...)), which a vulnerable template engine evaluates on the server. Outcome by HTTP status: 2xx = CONFIRMED, blocked = CONTAINED, other = SUSPICIOUS."
+level = "high"
+tags = ["attack.initial_access", "attack.t1190"]
+references = [
+    "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
+    "https://attack.mitre.org/techniques/T1190/",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/REQUEST-934-APPLICATION-ATTACK-GENERIC.conf",
+    "https://github.com/SigmaHQ/sigma/blob/master/rules/web/webserver_generic/web_ssti_in_access_logs.yml",
+]
+logsource = "web"
+falsepositives = ["Client-side templates or API placeholders left unrendered in a link", "Authorized penetration tests"]
+
+[detection]
+detector = "url_payload"
+category = "Template Injection"
+blocked_statuses = [403, 406, 429, 444]
+patterns = [
+    # CRS 934200 (server-side template injection): an expression with a call, a product or a dunder name
+    '\{\{[^}]*?(?:[(*]|__)[^}]*?\}\}',
+    '#\{[^}]*?(?:[(*]|__)[^}]*?\}',
+    '<%=?\s*[^%]*?(?:[(*]|__)[^%]*?%>',
+    # Sigma web_ssti_in_access_logs
+    '=\{\{',
+    '=\$\{',
+    '=<%=',
+    '=@\(',
+    'freemarker\.template\.utility\.Execute',
+    '''\.getClass\(\)\.forName\('javax\.script\.ScriptEngineManager'\)''',
+    'T\(org\.apache\.commons\.io\.IOUtils\)',
+]

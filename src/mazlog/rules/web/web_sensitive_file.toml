@@ -6,24 +6,58 @@ level = "high"
 tags = ["attack.credential_access", "attack.t1552.001"]
 references = [
     "https://attack.mitre.org/techniques/T1552/001/",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/restricted-files.data",
+    "https://github.com/coreruleset/coreruleset/blob/main/crs-setup.conf.example",
+    "https://github.com/SigmaHQ/sigma/blob/master/rules/web/webserver_generic/web_source_code_enumeration.yml",
+    "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/exposures/logs/laravel-log-file.yaml",
+    "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/exposures/logs/laravel-telescope.yaml",
+    "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/misconfiguration/laravel-horizon-unauth.yaml",
+    "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/misconfiguration/server-status.yaml",
+    "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/misconfiguration/springboot/springboot-env.yaml",
+    "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/misconfiguration/springboot/springboot-heapdump.yaml",
 ]
 logsource = "web"
 falsepositives = ["Paths that match a pattern but are meant to be public", "Authenticated administrators using a dashboard"]
 
 [detection]
 detector = "served_path_match"
+category = "Sensitive Data Exposure"
 patterns = [
+    # CRS 930130, restricted-files.data: .env, .git/, .svn/, .htpasswd, .aws/, .ssh/, debug.log, error.log,
+    # phpinfo.php; Sigma web_source_code_enumeration: .git/
     '/\.env(?:\.\w+)?$',
     '/\.git/',
     '/\.svn/',
     '/\.htpasswd$',
     '/\.aws/',
     '/\.ssh/',
-    '/storage/logs/',
-    '/(?:laravel|debug|error|access)\.log$',
-    '\.(?:sql|bak|old|orig|swp|backup|dump)$',
+    '/(?:debug|error)\.log$',
     '/phpinfo\.php$',
+    # CRS 930130, restricted-files.data: more version control, credential stores and client configuration
+    '/\.hg/',
+    '/\.(?:htaccess|htdigest)$',
+    '/\.(?:azure|docker|kube|gnupg|password-store|terraform)/',
+    '/\.(?:netrc|npmrc|pypirc|pgpass|my\.cnf|mylogin\.cnf|boto|s3cfg|git-credentials|credentials|secrets|msmtprc|ftpconfig|ws_ftp\.ini|remote-sync\.json|erlang\.cookie|google_authenticator)$',
+    # restricted-files.data: shell and client history files
+    '/\.(?:bash|zsh|sh|ksh|mysql|psql|sqlite|python|php|rediscli|node_repl)_history$',
+    # restricted-files.data: application secrets (WordPress, Symfony, Magento, cloud and FTP tools)
+    '/wp-config[._-]',
+    '/(?:credentials|secrets|auth|sftp|ftp-sync)\.json$',
+    '/(?:secrets|user_secrets|database|aws|aws-key)\.ya?ml$',
+    '/sendgrid\.env$',
+    '/config/(?:parameters|security|services)\.yml$',
+    '/app/etc/local\.xml$',
+    # restricted-files.data: Java directories for non-public application data
+    '/(?:WEB-INF|META-INF)/',
+    # restricted-files.data: error and debug logs, compressed database dumps
+    '/(?:errors|php_errors?|npm-debug|yarn-debug|yarn-error|pm2)\.log$',
+    '\.sql\.(?:gz|bz|7z|rar|tar|tgz|tbz|txz|xz|z)$',
+    # CRS 920440, tx.restricted_extensions in crs-setup.conf.example
+    '\.(?:sql|bak|backup|old|swp)$',
+    # nuclei laravel-log-file, laravel-telescope, laravel-horizon-unauth
+    '/storage/logs/',
     '/(?:horizon|telescope)(?:/|$)',
+    # nuclei server-status, springboot-env, springboot-heapdump
     '/server-status$',
     '/actuator/(?:env|heapdump)$',
 ]

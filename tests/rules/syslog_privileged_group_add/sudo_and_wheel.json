@@ -1,0 +1,28 @@
+{
+ "config": {
+  "normalizer": {
+   "default_year": 2026
+  }
+ },
+ "findings": [
+  {
+   "category": "Account Manipulation",
+   "tier": "CONFIRMED",
+   "severity": "HIGH",
+   "confidence": 97,
+   "mitre": [
+    "T1098"
+   ],
+   "entities": {
+    "ips": [],
+    "users": [
+     "mallory"
+    ]
+   },
+   "evidence_lines": [
+    1,
+    3
+   ]
+  }
+ ]
+}

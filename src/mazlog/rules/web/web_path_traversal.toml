@@ -7,6 +7,9 @@ tags = ["attack.initial_access", "attack.t1190"]
 references = [
     "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
     "https://attack.mitre.org/techniques/T1190/",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/REQUEST-930-APPLICATION-ATTACK-LFI.conf",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/lfi-os-files.data",
+    "https://github.com/SigmaHQ/sigma/blob/master/rules/web/webserver_generic/web_path_traversal_exploitation_attempt.yml",
 ]
 logsource = "web"
 falsepositives = ["Applications that pass relative paths in a query parameter", "Authorized penetration tests"]
@@ -16,8 +19,10 @@ detector = "url_payload"
 category = "Path Traversal"
 blocked_statuses = [403, 406, 429, 444]
 patterns = [
-    '\.\./',
-    '\.\.\\',
+    # CRS 930110 (/../ and \..\), also directly after '=' because the whole request target is searched;
+    # Sigma web_path_traversal_exploitation_attempt
+    '(?:^|[/;\\=])\.{2,3}[/;\\]',
+    # CRS 930120, lfi-os-files.data: etc/passwd, etc/shadow, etc/hosts, etc/group, win.ini, boot.ini, proc/self
     '/etc/(?:passwd|shadow|hosts|group)\b',
     '\b(?:win|boot)\.ini\b',
     '/proc/self/',

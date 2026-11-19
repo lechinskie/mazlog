@@ -1,0 +1,20 @@
+id = "syslog_service_brute_force"
+title = "Service brute force"
+status = "stable"
+description = "Repeated PAM authentication failures of one service other than SSH (mail, FTP, console login, ...) from one client. A burst against many different users is reported as password spraying. The successful logins of these services are not in this log, so the finding is SUSPICIOUS."
+level = "medium"
+tags = ["attack.credential_access", "attack.t1110.001", "attack.t1110.003"]
+references = [
+    "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
+    "https://attack.mitre.org/techniques/T1110/001/",
+    "https://attack.mitre.org/techniques/T1110/003/",
+    "https://owasp.org/www-community/attacks/Password_Spraying_Attack",
+]
+logsource = "syslog"
+falsepositives = ["A mail client or script retrying a wrong or expired password", "Webmail or a proxy: every user then shares its address"]
+
+[detection]
+detector = "service_failure_burst"
+threshold = 5
+window_s = 60
+spray_users = 5

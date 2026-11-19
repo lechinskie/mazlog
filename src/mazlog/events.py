@@ -13,7 +13,8 @@ Fields shared by every event:
 Web events add the request (method, path, status, size, user_agent) and two decoded forms of the path:
 url_path (URL-decoded, without the query string) and target (the whole request target, URL-decoded twice).
 Syslog events add severity, message, local_time ("HH:MM" as written in the log), weekday (0 = Monday) and
-target_user, command, attempts and uid for sudo and su lines. Application events add severity, message
+target_user, command, attempts and uid for sudo and su lines, and service for the authentication failures
+of other PAM services (dovecot, vsftpd, ...). Application events add severity, message
 and parent_line (stack frames: the line of the log entry they belong to).
 """
 
@@ -42,7 +43,7 @@ class WebEvent(_Event, namedtuple("WebEvent", "line raw timestamp epoch source_i
 
 class SyslogEvent(_Event, namedtuple("SyslogEvent", "line raw event_type timestamp epoch local_time weekday "
                                                     "severity source_ip user message target_user command "
-                                                    "attempts uid")):
+                                                    "attempts uid service")):
     __slots__ = ()
     log_type = "syslog"
 

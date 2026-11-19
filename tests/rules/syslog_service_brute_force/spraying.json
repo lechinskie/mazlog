@@ -1,0 +1,39 @@
+{
+ "config": {
+  "normalizer": {
+   "default_year": 2026
+  }
+ },
+ "findings": [
+  {
+   "category": "Brute Force",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 72,
+   "mitre": [
+    "T1110.003"
+   ],
+   "entities": {
+    "ips": [
+     "203.0.113.50"
+    ],
+    "users": [
+     "alice",
+     "bob",
+     "carol",
+     "dave",
+     "erin",
+     "frank"
+    ]
+   },
+   "evidence_lines": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ]
+  }
+ ]
+}

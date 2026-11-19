@@ -8,6 +8,7 @@ references = [
     "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
     "https://attack.mitre.org/techniques/T1110/",
     "https://attack.mitre.org/techniques/T1078/",
+    "https://github.com/danielmiessler/SecLists/blob/master/Discovery/Web-Content/Logins.fuzz.txt",
 ]
 logsource = "web"
 falsepositives = ["Many users behind one NAT address mistyping passwords", "API clients retrying with an expired token"]
@@ -16,5 +17,6 @@ falsepositives = ["Many users behind one NAT address mistyping passwords", "API 
 detector = "http_login_failure_burst"
 threshold = 5
 window_s = 60
-paths = ['login', '/auth/', 'signin', '/session', '/token']
+# SecLists Logins.fuzz.txt: login, auth/, signin
+paths = ['login', '/auth/', 'signin']
 failure_statuses = [400, 401, 403, 422, 429]

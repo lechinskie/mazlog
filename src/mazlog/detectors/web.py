@@ -138,10 +138,13 @@ class user_agent_substring(RuleRun):
 
 
 @detector(
-    Param("patterns", "list[regex]", "Sensitive path patterns",
+    Param("category", "str", "Finding category", "Name of the finding class in the reports."),
+    Param("patterns", "list[regex]", "Path patterns",
           "Regular expressions matched (case-insensitive) on the URL path without query string."),
 )
 class served_path_match(RuleRun):
+    """Paths that must not be served, answered with 2xx; one finding per source IP."""
+
     stream = "web"
 
     @staticmethod
@@ -171,10 +174,10 @@ class served_path_match(RuleRun):
         for ip, evs in self.groups.items():
             paths, total = sorted(evs.info[0]), evs.info[1]
             out.append(self.ctx.finding(
-                self.rule, category="Sensitive Data Exposure", domain=g.SECURITY, tier=g.CONFIRMED,
-                mitre=["T1552.001"], evs=evs,
-                description=f"{plural(evs.n, 'successful download')} of {plural(len(paths), 'sensitive path')} by {ip} "
-                            f"({total / 1048576:.1f} MB): {', '.join(paths[:6])}"
+                self.rule, category=self.p["category"], domain=g.SECURITY, tier=g.CONFIRMED,
+                mitre=self.rule.techniques, evs=evs,
+                description=f"{plural(evs.n, 'successful request')} by {ip} for "
+                            f"{plural(len(paths), 'path')} ({total / 1048576:.1f} MB): {', '.join(paths[:6])}"
                             + (f" (+{len(paths) - 6} more)" if len(paths) > 6 else "") + ".",
                 ips=[ip]))
         return out

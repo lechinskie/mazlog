@@ -8,6 +8,8 @@ references = [
     "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
     "https://attack.mitre.org/techniques/T1190/",
     "https://attack.mitre.org/techniques/T1059/004/",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/REQUEST-932-APPLICATION-ATTACK-RCE.conf",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/unix-shell.data",
 ]
 logsource = "web"
 falsepositives = ["Search queries or documentation pages that quote shell syntax", "Authorized penetration tests"]
@@ -17,5 +19,7 @@ detector = "url_payload"
 category = "Command Injection"
 blocked_statuses = [403, 406, 429, 444]
 patterns = [
+    # CRS 932230 and 932235 (Unix command injection): a shell separator or substitution followed by a
+    # command; the commands are entries of unix-shell.data
     '(?:;|\||&&|\$\(|`)\s*(?:cat|ls|id|whoami|uname|wget|curl|nc|ncat|bash|sh|ping|python\d?|perl)\b',
 ]

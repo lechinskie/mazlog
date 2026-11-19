@@ -1,0 +1,6 @@
+Nov 17 10:00:00 ftp01 vsftpd[2100]: pam_unix(vsftpd:auth): authentication failure; logname= uid=0 euid=0 tty=vsftpd ruser=alice rhost=203.0.113.50  user=alice
+Nov 17 10:00:01 ftp01 vsftpd[2101]: pam_unix(vsftpd:auth): authentication failure; logname= uid=0 euid=0 tty=vsftpd ruser=bob rhost=203.0.113.50  user=bob
+Nov 17 10:00:02 ftp01 vsftpd[2102]: pam_unix(vsftpd:auth): authentication failure; logname= uid=0 euid=0 tty=vsftpd ruser=carol rhost=203.0.113.50  user=carol
+Nov 17 10:00:03 ftp01 vsftpd[2103]: pam_unix(vsftpd:auth): authentication failure; logname= uid=0 euid=0 tty=vsftpd ruser=dave rhost=203.0.113.50  user=dave
+Nov 17 10:00:04 ftp01 vsftpd[2104]: pam_unix(vsftpd:auth): authentication failure; logname= uid=0 euid=0 tty=vsftpd ruser=erin rhost=203.0.113.50  user=erin
+Nov 17 10:00:05 ftp01 vsftpd[2105]: pam_unix(vsftpd:auth): authentication failure; logname= uid=0 euid=0 tty=vsftpd ruser=frank rhost=203.0.113.50  user=frank

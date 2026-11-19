@@ -232,7 +232,7 @@ def test_explain_ssh_failure_line(capsys):
     syslog_sudo_after_failures: needs more events: a failed authentication; the rule needs 3 by one user, then a successful sudo within 300s
     any_rate_spike: needs more events: the rule compares the number of events per 60s window across the log
     any_source_outlier: needs more events: the rule compares the number of events per source IP across the log
-    no match: syslog_service_account_escalation, syslog_off_hours_login, syslog_unknown_ip_login, syslog_process_crash
+    no match: syslog_service_brute_force, syslog_service_account_escalation, syslog_account_created, syslog_privileged_group_add, syslog_password_change, syslog_off_hours_login, syslog_unknown_ip_login, syslog_process_crash
 """
 
 
@@ -321,7 +321,7 @@ def test_rules_list(workdir, capsys):
     assert [r.split()[0] for r in rows[1:]] == sorted(C.RULES)
     (row,) = [r for r in rows if r.startswith("syslog_ssh_brute_force ")]
     assert re.split(r"\s{2,}", row) == ["syslog_ssh_brute_force", "SSH brute force", "HIGH", "yes",
-                                        "credential_access, T1110.001, initial_access, T1078"]
+                                        "credential_access, T1110.001, T1110.003, initial_access, T1078"]
 
     (workdir / "mazlog.config.json").write_text('{"rules": {"web_scan_404": {"enabled": false}}}')
     assert cli(["rules", "list", "t1595"]) == 0

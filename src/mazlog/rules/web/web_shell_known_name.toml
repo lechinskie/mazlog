@@ -1,0 +1,23 @@
+id = "web_shell_known_name"
+title = "Known web shell"
+status = "stable"
+description = "A 2xx response on a path named after a well-known web shell (c99, r57, b374k, WSO, ...). Responses with the size of the catch-all page are ignored (signatures.ignore_fallback_page)."
+level = "high"
+tags = ["attack.persistence", "attack.t1505.003"]
+references = [
+    "https://attack.mitre.org/techniques/T1505/003/",
+    "https://github.com/nsacyber/Mitigating-Web-Shells",
+    "https://github.com/danielmiessler/SecLists/blob/master/Discovery/Web-Content/Programming-Language-Specific/CommonBackdoors-PHP.fuzz.txt",
+    "https://github.com/danielmiessler/SecLists/blob/master/Discovery/Web-Content/Programming-Language-Specific/CommonBackdoors-JSP.fuzz.txt",
+]
+logsource = "web"
+falsepositives = ["An application page that is itself named shell or cmd"]
+
+[detection]
+detector = "served_path_match"
+category = "Web Shell"
+patterns = [
+    # SecLists CommonBackdoors-PHP, -JSP and -PL: c99.php, c100.php, r57.php, b374k.php, wso.php,
+    # indoxploit.php, weevely.php, phpspy.php, webshell.php, backdoor1.php, shell.php, cmd.php, cmd.jsp
+    '/(?:c99|c100|r57|b374k|wso|indoxploit|weevely|phpspy|web_?shell|backdoor|shell|cmd)\d*\.(?:php\d?|phtml|phar|jsp|jspx|pl|cgi)$',
+]

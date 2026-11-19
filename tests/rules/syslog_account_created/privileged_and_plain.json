@@ -1,0 +1,45 @@
+{
+ "config": {
+  "normalizer": {
+   "default_year": 2026
+  }
+ },
+ "findings": [
+  {
+   "category": "Account Creation",
+   "tier": "CONFIRMED",
+   "severity": "HIGH",
+   "confidence": 95,
+   "mitre": [
+    "T1136.001"
+   ],
+   "entities": {
+    "ips": [],
+    "users": [
+     "svc_backup"
+    ]
+   },
+   "evidence_lines": [
+    1
+   ]
+  },
+  {
+   "category": "Account Creation",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 62,
+   "mitre": [
+    "T1136.001"
+   ],
+   "entities": {
+    "ips": [],
+    "users": [
+     "alice"
+    ]
+   },
+   "evidence_lines": [
+    3
+   ]
+  }
+ ]
+}

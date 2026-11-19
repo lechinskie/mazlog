@@ -7,6 +7,9 @@ tags = ["attack.reconnaissance", "attack.t1595.002"]
 references = [
     "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 19",
     "https://attack.mitre.org/techniques/T1595/002/",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/REQUEST-913-SCANNER-DETECTION.conf",
+    "https://github.com/coreruleset/coreruleset/blob/main/regex-assembly/913100.ra",
+    "https://github.com/SigmaHQ/sigma/blob/master/rules/web/webserver_generic/web_susp_useragents.yml",
 ]
 logsource = "web"
 falsepositives = ["Authorized vulnerability scans and penetration tests"]
@@ -14,6 +17,17 @@ falsepositives = ["Authorized vulnerability scans and penetration tests"]
 [detection]
 detector = "user_agent_substring"
 patterns = [
-    "sqlmap", "nikto", "nmap", "masscan", "w3af", "acunetix", "nessus", "openvas", "dirbuster", "gobuster",
-    "ffuf", "wfuzz", "wpscan", "nuclei", "zgrab", "hydra", "burp",
+    # CRS 913100, regex-assembly/913100.ra
+    "arachni", "mozilla/6.0", "betabot", "bewica-security-scan", "bfac", "commix", "detectify", "dirbuster",
+    "fimap", "fuzz faster", "whatwaf", "gobuster", "havij", "hexometer", "jbrofuzz", "jorgee", "libwhisker",
+    "masscan", "morfeus", "mozlila", "mozilla/5.g", "nessus", "netlab360", "netsparker", "nettacker", "nikto",
+    "nmap", "nuclei", "openvas", "php2shell", "securityagent", "sitelockspider", "sqlmap", "sysscan",
+    "tsunamisecurityscanner", "w3af.org", "webbandit", "webshag", "wfuzz", "whatweb", "wprecon", "wpscan",
+    "feroxbuster", "l9explore", "l9tcpid", "wapiti", "vega/", "appspider", "ironwasp", "skipfish",
+    "qualysguard", "n-stalker", "acunetix", "cmsmap", "sqlninja", "xsstrike", "xsser", "joomscan", "droopescan",
+    "zgrab", "ghauri", "zmeu", "wpprobe", "sstimap", "mozilla/4.0 (hydra)", "tplmap", "dotdotpwn", "shortscan",
+    "kadimus", "lfisuite", "mozilla/5.0 (compatible; panoptic", "lfimap", "graphw00f", "graphql-cop", "jsql",
+    "noseyparker", "trufflehog", "yeswehack-hunter", "tinja", "mozilla/5.0 (compatible; appscan;",
+    # Sigma web_susp_useragents, the entries not covered above
+    "gis - appsec team - project vision", "recon-ng/v",
 ]

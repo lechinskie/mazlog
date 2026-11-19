@@ -1,0 +1,2 @@
+Nov 17 10:05:00 web01 groupadd[4101]: new group: name=developers, GID=1002
+Nov 17 10:06:00 web01 usermod[4102]: change user 'alice' shell from '/bin/sh' to '/bin/bash'

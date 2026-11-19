@@ -20,7 +20,7 @@ VALID = (RULES_DIR / "web" / "web_scan_404.toml").read_text()
 
 
 def test_builtin_rules_are_consistent():
-    assert len(RULES) == len(list(RULES_DIR.glob("*/*.toml"))) >= 18
+    assert len(RULES) == len(list(RULES_DIR.glob("*/*.toml"))) >= 30
     for rule in RULES.values():
         assert set(rule.techniques) <= set(g.MITRE), rule.id
         assert {g.technique_url(t) for t in rule.techniques} <= set(rule.references), rule.id
@@ -78,21 +78,21 @@ def test_invalid_parameter_default(tmp_path, change, message):
 
 
 # ------------------------------------------------------------------ user rule directory
-SSTI = """id = "web_template_injection"
-title = "Web template injection"
+NOSQL = """id = "web_nosql_injection"
+title = "Web NoSQL injection"
 status = "experimental"
-description = "Template expressions in the request target."
+description = "MongoDB query operators in the request parameters."
 level = "high"
 tags = ["attack.initial_access", "attack.t1190"]
 logsource = "web"
 
 [detection]
 detector = "url_payload"
-category = "Template Injection"
+category = "NoSQL Injection"
 blocked_statuses = [403]
-patterns = ['\\{\\{.*\\}\\}']
+patterns = ['\\[\\$(?:ne|gt|lt|regex|where)\\]']
 """
-SSTI_LOG = '192.0.2.9 - - [17/Nov/2026:14:00:00 +0000] "GET /hello?name={{7*7}} HTTP/1.1" 200 120 "-" "curl/8.4.0"\n'
+NOSQL_LOG = '192.0.2.9 - - [17/Nov/2026:14:00:00 +0000] "GET /login?user=admin&pass[$ne]=1 HTTP/1.1" 200 120 "-" "curl/8.4.0"\n'
 
 
 @pytest.fixture
@@ -104,17 +104,17 @@ def rules_d(tmp_path):
 
 
 def test_user_rule_is_added(rules_d):
-    (rules_d / "web_template_injection.toml").write_text(SSTI)
+    (rules_d / "web_nosql_injection.toml").write_text(NOSQL)
     C.use_rules(rules_d)
-    assert set(C.RULES) == set(RULES) | {"web_template_injection"}
-    assert C.defaults()["rules"]["web_template_injection"]["blocked_statuses"] == [403]
-    report = analyze_sync(SSTI_LOG, "access.log")
+    assert set(C.RULES) == set(RULES) | {"web_nosql_injection"}
+    assert C.defaults()["rules"]["web_nosql_injection"]["blocked_statuses"] == [403]
+    report = analyze_sync(NOSQL_LOG, "access.log")
     (finding,) = [f for inc in report["incidents"] for f in inc["findings"]]
-    assert finding["rule"] == "web_template_injection" and finding["tier"] == g.CONFIRMED
-    off = analyze_sync(SSTI_LOG, "access.log", {"rules": {"web_template_injection": {"enabled": False}}})
+    assert finding["rule"] == "web_nosql_injection" and finding["tier"] == g.CONFIRMED
+    off = analyze_sync(NOSQL_LOG, "access.log", {"rules": {"web_nosql_injection": {"enabled": False}}})
     assert off["incidents"] == []
     C.use_rules()
-    assert "web_template_injection" not in C.RULES and analyze_sync(SSTI_LOG, "access.log")["incidents"] == []
+    assert "web_nosql_injection" not in C.RULES and analyze_sync(NOSQL_LOG, "access.log")["incidents"] == []
 
 
 def test_user_rule_overrides_builtin_rule(rules_d):
@@ -139,14 +139,14 @@ def test_invalid_user_rule_names_the_file(rules_d, capsys, text, message):
 
 
 def test_cli_reads_rules_d_next_to_the_config(rules_d, capsys):
-    (rules_d / "web_template_injection.toml").write_text(SSTI)
+    (rules_d / "web_nosql_injection.toml").write_text(NOSQL)
     cfg = rules_d.parent / "c.json"
-    assert cli(["--config", str(cfg), "config", "set", "rules.web_template_injection.blocked_statuses=[403, 406]"]) == 0
-    assert json.loads(cfg.read_text()) == {"rules": {"web_template_injection": {"blocked_statuses": [403, 406]}}}
+    assert cli(["--config", str(cfg), "config", "set", "rules.web_nosql_injection.blocked_statuses=[403, 406]"]) == 0
+    assert json.loads(cfg.read_text()) == {"rules": {"web_nosql_injection": {"blocked_statuses": [403, 406]}}}
     log = rules_d.parent / "access.log"
-    log.write_text(SSTI_LOG)
+    log.write_text(NOSQL_LOG)
     assert cli(["--config", str(cfg), "analyze", str(log), "--fail-on-incident"]) == 1
-    assert "web_template_injection: 1 request from 192.0.2.9 carrying Template Injection payloads" in capsys.readouterr().out
+    assert "web_nosql_injection: 1 request from 192.0.2.9 carrying NoSQL Injection payloads" in capsys.readouterr().out
 
 
 # ------------------------------------------------------------------ one fixture directory per rule

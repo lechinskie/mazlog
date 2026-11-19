@@ -1,0 +1,17 @@
+id = "syslog_account_created"
+title = "Local account created"
+status = "stable"
+description = "A new local account (useradd). With UID 0 or a privileged primary group the account is privileged and the finding is CONFIRMED; otherwise SUSPICIOUS."
+level = "high"
+tags = ["attack.persistence", "attack.t1136.001"]
+references = [
+    "https://attack.mitre.org/techniques/T1136/001/",
+    "https://github.com/SigmaHQ/sigma/blob/master/rules/linux/builtin/lnx_privileged_user_creation.yml",
+]
+logsource = "syslog"
+falsepositives = ["Administrators adding users", "Package installations that create a system account"]
+
+[detection]
+detector = "account_created"
+# Sigma lnx_privileged_user_creation: GID 0 (root), 10 (wheel), 27 (sudo)
+privileged_gids = [0, 10, 27]

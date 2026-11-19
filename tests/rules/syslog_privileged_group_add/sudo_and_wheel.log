@@ -1,0 +1,3 @@
+Nov 17 10:00:00 web01 usermod[4200]: add 'mallory' to group 'sudo'
+Nov 17 10:00:00 web01 usermod[4200]: add 'mallory' to shadow group 'sudo'
+Nov 17 10:01:00 web01 gpasswd[4201]: user mallory added by root to group wheel

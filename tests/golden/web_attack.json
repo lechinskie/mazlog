@@ -1,8 +1,8 @@
 {
  "summary": {
   "findings_total": 19,
-  "verified": 18,
-  "corrected": 1,
+  "verified": 17,
+  "corrected": 2,
   "rejected": 0,
   "incidents": 6,
   "incidents_detected": 1
@@ -183,7 +183,7 @@
      "category": "Anomalous Volume",
      "tier": "SUSPICIOUS",
      "severity": "MEDIUM",
-     "confidence": 81,
+     "confidence": 84,
      "entities": {
       "ips": [
        "198.51.100.23"

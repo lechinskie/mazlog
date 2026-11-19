@@ -1,0 +1,62 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Code Injection",
+   "tier": "CONFIRMED",
+   "severity": "HIGH",
+   "confidence": 95,
+   "mitre": [
+    "T1190",
+    "T1059"
+   ],
+   "entities": {
+    "ips": [
+     "203.0.113.99"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    1
+   ]
+  },
+  {
+   "category": "Code Injection",
+   "tier": "CONTAINED",
+   "severity": "MEDIUM",
+   "confidence": 73,
+   "mitre": [
+    "T1190",
+    "T1059"
+   ],
+   "entities": {
+    "ips": [
+     "203.0.113.99"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    2
+   ]
+  },
+  {
+   "category": "Code Injection",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 62,
+   "mitre": [
+    "T1190",
+    "T1059"
+   ],
+   "entities": {
+    "ips": [
+     "198.51.100.23"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    3
+   ]
+  }
+ ]
+}

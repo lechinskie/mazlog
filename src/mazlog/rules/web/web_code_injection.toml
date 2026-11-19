@@ -1,0 +1,43 @@
+id = "web_code_injection"
+title = "Web code injection"
+status = "stable"
+description = "PHP or Java code in the request target: PHP tags, superglobals, configuration directives and high-risk function calls, Java process classes and OGNL payloads. Outcome by HTTP status: 2xx = CONFIRMED, blocked = CONTAINED, other = SUSPICIOUS."
+level = "high"
+tags = ["attack.initial_access", "attack.t1190", "attack.execution", "attack.t1059"]
+references = [
+    "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
+    "https://attack.mitre.org/techniques/T1190/",
+    "https://attack.mitre.org/techniques/T1059/",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/REQUEST-933-APPLICATION-ATTACK-PHP.conf",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/php-function-names-933150.data",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/REQUEST-944-APPLICATION-ATTACK-JAVA.conf",
+    "https://github.com/SigmaHQ/sigma/blob/master/rules/web/webserver_generic/web_java_payload_in_access_logs.yml",
+]
+logsource = "web"
+falsepositives = ["Search queries or documentation pages that quote code", "Authorized penetration tests"]
+
+[detection]
+detector = "url_payload"
+category = "Code Injection"
+blocked_statuses = [403, 406, 429, 444]
+patterns = [
+    # CRS 933100 (PHP open tag)
+    '<\?(?:php|=)',
+    # CRS 933120 (PHP configuration directives)
+    '\b(?:allow_url_include|auto_prepend_file)\b',
+    # CRS 933130, php-variables.data
+    '\$_(?:GET|POST|REQUEST|COOKIE|SERVER|FILES|ENV|SESSION)\b',
+    # CRS 933160 (high-risk PHP function calls)
+    '\b(?:eval|assert|system|passthru|popen|phpinfo|md5)\s*\(',
+    # CRS 933150, php-function-names-933150.data
+    '\b(?:base64_decode|shell_exec|proc_open|file_get_contents|call_user_func(?:_array)?|gzinflate|print_r|var_dump)\s*\(',
+    # CRS 944130, java-classes.data
+    'java\.lang\.(?:Runtime|ProcessBuilder)',
+    # Sigma web_java_payload_in_access_logs
+    '\$\{\(#a=@',
+    '\$\{@java',
+    'u0022java',
+    '/\$\{#',
+    'new\s+java\.',
+    'getRuntime\(\)\.exec\(',
+]

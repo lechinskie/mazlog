@@ -1,0 +1,41 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "Template Injection",
+   "tier": "CONFIRMED",
+   "severity": "HIGH",
+   "confidence": 95,
+   "mitre": [
+    "T1190"
+   ],
+   "entities": {
+    "ips": [
+     "203.0.113.99"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    1
+   ]
+  },
+  {
+   "category": "Template Injection",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 62,
+   "mitre": [
+    "T1190"
+   ],
+   "entities": {
+    "ips": [
+     "198.51.100.23"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    2
+   ]
+  }
+ ]
+}

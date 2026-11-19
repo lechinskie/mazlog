@@ -7,6 +7,7 @@ from collections import deque
 
 from .. import governance as g
 from ..events import Event
+from ..parsers import GROUP_ADD, NEW_USER
 from ..text import plural
 from .base import Bursts, Param, RuleRun, detector, message_template
 
@@ -14,62 +15,149 @@ WINDOW_MAX = 86400
 FAILURES = ("auth_failure", "sudo_auth_failure", "sudo_failure")
 
 
+THRESHOLD = Param("threshold", "int", "Failures", "Failed logins from the same IP inside the window.", 2, 100000)
+SPRAY_USERS = Param("spray_users", "int", "Users for spraying", "A burst that tries at least this many different "
+                    "users is reported as password spraying instead of password guessing.", 2, 100000)
+
+
+def _guessing(users: set, p: dict) -> tuple[str, str]:
+    """The ATT&CK technique of a burst and what to say about its users."""
+    n = len(users)
+    if n >= p["spray_users"]:
+        return "T1110.003", f" against {n} different users (password spraying)"
+    return "T1110.001", ""
+
+
 @detector(
-    Param("threshold", "int", "Failures", "Failed logins from the same IP inside the window.", 2, 100000),
+    THRESHOLD,
     Param("window_s", "int", "Window (s)", "Sliding window for counting failures; also the longest delay before a "
           "success counts as the attack succeeding.", 1, WINDOW_MAX),
+    SPRAY_USERS,
 )
 class ssh_failure_burst(RuleRun):
     """A burst remembers its users and the first successful login of its IP that falls inside it or up to
-    one window after it: [users, login]."""
+    one window after it: [users, login].
 
-    kinds = frozenset({"auth_failure", "auth_success"})
+    A failed attempt is a "Failed password" line, or an "Invalid user" line that no "Failed password" line
+    for the same IP and user follows (servers that refuse the user before any password is tried). To tell,
+    the events are counted PAIR_S seconds after they arrive.
+    """
+
+    kinds = frozenset({"auth_failure", "auth_invalid_user", "auth_success"})
+    PAIR_S = 30
 
     def start(self) -> None:
         self.win = self.p["window_s"]
         self.bursts = Bursts(self.ctx.max_evidence, self.win, self.p["threshold"])
         self.same_second: list[Event] = []  # logins at the latest time seen: a burst may start there
+        self.queue: deque[Event] = deque()  # the events of the last PAIR_S seconds, not counted yet
+        self.unpaired: dict[tuple, deque[Event]] = {}  # (IP, user) -> "Invalid user" lines in the queue
+        self.paired: set[int] = set()  # lines of the "Invalid user" events whose "Failed" line arrived
 
     def select(self, events: list[Event]) -> list[Event]:
         return [e for e in events if e.source_ip and e.event_type in self.kinds]
 
     def feed(self, events: list[Event]) -> None:
-        win, bursts = self.win, self.bursts
+        queue, hold = self.queue, self.PAIR_S
         for e in events:
-            if e.event_type == "auth_failure":
-                burst = bursts.add(e.source_ip, e)
-                if burst.info is None:
-                    burst.info = [set(), next((s for s in self.same_second if s.epoch == e.epoch
-                                               and s.source_ip == e.source_ip), None)]
-                burst.info[0].add(e.user)
-            else:
-                if self.same_second and self.same_second[0].epoch != e.epoch:
-                    self.same_second = []
-                self.same_second.append(e)
-                burst = bursts.open(e.source_ip)
-                if burst is not None and burst.info[1] is None and e.epoch <= burst.end + win:
-                    burst.info[1] = e
+            while queue and queue[0].epoch < e.epoch - hold:
+                self._count(queue.popleft())
+            kind = e.event_type
+            if kind == "auth_invalid_user":
+                self.unpaired.setdefault((e.source_ip, e.user), deque()).append(e)
+            elif kind == "auth_failure":
+                waiting = self.unpaired.get((e.source_ip, e.user))
+                if waiting:
+                    self.paired.add(waiting.popleft().line)
+            queue.append(e)
+
+    def _count(self, e: Event) -> None:
+        kind = e.event_type
+        if kind == "auth_invalid_user":
+            if e.line in self.paired:
+                self.paired.discard(e.line)
+                return
+            waiting = self.unpaired[(e.source_ip, e.user)]
+            waiting.popleft()
+            if not waiting:
+                del self.unpaired[(e.source_ip, e.user)]
+        if kind == "auth_success":
+            if self.same_second and self.same_second[0].epoch != e.epoch:
+                self.same_second = []
+            self.same_second.append(e)
+            burst = self.bursts.open(e.source_ip)
+            if burst is not None and burst.info[1] is None and e.epoch <= burst.end + self.win:
+                burst.info[1] = e
+            return
+        burst = self.bursts.add(e.source_ip, e)
+        if burst.info is None:
+            burst.info = [set(), next((s for s in self.same_second if s.epoch == e.epoch
+                                       and s.source_ip == e.source_ip), None)]
+        if e.user:
+            burst.info[0].add(e.user)
 
     def finish(self) -> list[dict]:
+        while self.queue:
+            self._count(self.queue.popleft())
         win = self.win
         out = []
         for ip, cl in self.bursts.qualifying():
             users, won = cl.info
             span = int(cl.end - cl.start)
+            technique, spray = _guessing(users, self.p)
+            what = f"{cl.n} failed SSH logins from {ip} in {span}s (peak {cl.peak} in {win}s){spray}"
             if won:
                 out.append(self.ctx.finding(
                     self.rule, category="Brute Force", domain=g.SECURITY, tier=g.CONFIRMED,
-                    mitre=["T1110.001", "T1078"], evs=cl, extra_evidence=[won], total=cl.n + 1,
-                    description=f"{cl.n} failed SSH logins from {ip} in {span}s (peak {cl.peak} in {win}s) "
-                                f"followed by a successful login as '{won.user}'.",
+                    mitre=[technique, "T1078"], evs=cl, extra_evidence=[won], total=cl.n + 1,
+                    description=f"{what} followed by a successful login as '{won.user}'.",
                     ips=[ip], users=users | {won.user}))
             else:
                 out.append(self.ctx.finding(
                     self.rule, category="Brute Force", domain=g.SECURITY, tier=g.CONTAINED,
-                    mitre=["T1110.001"], evs=cl, total=cl.n,
-                    description=f"{cl.n} failed SSH logins from {ip} in {span}s (peak {cl.peak} in {win}s), "
-                                f"no successful login: attack contained.",
+                    mitre=[technique], evs=cl, total=cl.n,
+                    description=f"{what}, no successful login: attack contained.",
                     ips=[ip], users=users))
+        return out
+
+
+@detector(
+    THRESHOLD,
+    Param("window_s", "int", "Window (s)", "Sliding window for counting failures.", 1, WINDOW_MAX),
+    SPRAY_USERS,
+)
+class service_failure_burst(RuleRun):
+    """PAM authentication failures of services other than sshd, sudo and su, per client and service. The
+    successful logins of these services are in their own logs, so the outcome is not known."""
+
+    kinds = frozenset({"service_auth_failure"})
+
+    def start(self) -> None:
+        self.bursts = Bursts(self.ctx.max_evidence, self.p["window_s"], self.p["threshold"])
+
+    def select(self, events: list[Event]) -> list[Event]:
+        return [e for e in events if e.event_type == "service_auth_failure"]
+
+    def feed(self, events: list[Event]) -> None:
+        for e in events:
+            burst = self.bursts.add((e.source_ip, e.service), e)
+            if burst.info is None:
+                burst.info = set()
+            if e.user:
+                burst.info.add(e.user)
+
+    def finish(self) -> list[dict]:
+        win = self.p["window_s"]
+        out = []
+        for (ip, service), cl in self.bursts.qualifying():
+            technique, spray = _guessing(cl.info, self.p)
+            out.append(self.ctx.finding(
+                self.rule, category="Brute Force", domain=g.SECURITY, tier=g.SUSPICIOUS,
+                mitre=[technique], evs=cl, total=cl.n,
+                description=f"{cl.n} failed {service} authentications from {ip or 'a local client'} in "
+                            f"{int(cl.end - cl.start)}s (peak {cl.peak} in {win}s){spray}; this log does not "
+                            f"record the successful logins of {service}.",
+                ips=[ip], users=cl.info))
         return out
 
 
@@ -309,6 +397,103 @@ class login_outside_allowlist(_Logins):
             mitre=["T1078"], evs=evs,
             description=f"{plural(evs.n, 'successful login')} as '{u}' from {ip}, which is not in the allowlist.",
             ips=[ip], users=[u]) for (u, ip), evs in self.groups.items()]
+
+
+class _PerUser(RuleRun):
+    """Events of the rule's kinds, grouped by the account they are about."""
+
+    def start(self) -> None:
+        self.groups: dict[str, object] = {}
+
+    def select(self, events: list[Event]) -> list[Event]:
+        return [e for e in events if e.event_type in self.kinds and e.user]
+
+    def feed(self, events: list[Event]) -> None:
+        for e in events:
+            group = self.groups.get(e.user)
+            if group is None:
+                group = self.groups[e.user] = self.ctx.group(self.new_info())
+            group.add(e)
+            self.note(group, e)
+
+    def new_info(self):
+        return None
+
+    def note(self, group, e: Event) -> None:
+        pass
+
+
+@detector(
+    Param("privileged_gids", "list[int]", "Privileged group ids", "A new account with UID 0 or with one of these "
+          "primary groups is privileged (0 = root, 10 = wheel, 27 = sudo).", 0, 4294967295),
+)
+class account_created(_PerUser):
+    kinds = frozenset({"account_created"})
+
+    def new_info(self):
+        return []
+
+    def note(self, group, e: Event) -> None:
+        gid = NEW_USER.search(e.message)["gid"]
+        group.info[:] = [e.uid, int(gid)]
+
+    def finish(self) -> list[dict]:
+        out = []
+        for user, evs in self.groups.items():
+            uid, gid = evs.info
+            privileged = uid == 0 or gid in self.p["privileged_gids"]
+            out.append(self.ctx.finding(
+                self.rule, category="Account Creation", domain=g.SECURITY,
+                tier=g.CONFIRMED if privileged else g.SUSPICIOUS, mitre=["T1136.001"], evs=evs,
+                description=f"Local account '{user}' was created with UID {uid} and GID {gid}"
+                            + (": a privileged account." if privileged else "."),
+                users=[user]))
+        return out
+
+
+@detector(
+    Param("groups", "list[str]", "Privileged groups", "Groups whose members can become root."),
+)
+class privileged_group_add(_PerUser):
+    kinds = frozenset({"group_member_added"})
+
+    def start(self) -> None:
+        super().start()
+        self.privileged = set(self.p["groups"])
+
+    def _group(self, e: Event) -> str:
+        m = GROUP_ADD.search(e.message)
+        return m["group"] or m["group2"]
+
+    def select(self, events: list[Event]) -> list[Event]:
+        return [e for e in events if e.event_type == "group_member_added" and e.user
+                and self._group(e) in self.privileged]
+
+    def new_info(self):
+        return set()
+
+    def note(self, group, e: Event) -> None:
+        group.info.add(self._group(e))
+
+    def finish(self) -> list[dict]:
+        return [self.ctx.finding(
+            self.rule, category="Account Manipulation", domain=g.SECURITY, tier=g.CONFIRMED, mitre=["T1098"],
+            evs=evs,
+            description=f"Account '{user}' was added to the privileged {'group' if len(evs.info) == 1 else 'groups'} "
+                        f"{', '.join(sorted(evs.info))}.",
+            users=[user]) for user, evs in self.groups.items()]
+
+
+@detector()
+class password_changed(_PerUser):
+    kinds = frozenset({"password_changed"})
+
+    def finish(self) -> list[dict]:
+        return [self.ctx.finding(
+            self.rule, category="Account Manipulation", domain=g.SECURITY, tier=g.SUSPICIOUS, mitre=["T1098"],
+            evs=evs,
+            description=f"The password of '{user}' was changed" + (f" {evs.n} times." if evs.n > 1 else "."),
+            users=[user]) for user, evs in self.groups.items()]
 
 
 @detector()

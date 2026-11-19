@@ -1,0 +1,46 @@
+{
+ "config": {
+  "normalizer": {
+   "default_year": 2026
+  }
+ },
+ "findings": [
+  {
+   "category": "Account Manipulation",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 62,
+   "mitre": [
+    "T1098"
+   ],
+   "entities": {
+    "ips": [],
+    "users": [
+     "root"
+    ]
+   },
+   "evidence_lines": [
+    1
+   ]
+  },
+  {
+   "category": "Account Manipulation",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 64,
+   "mitre": [
+    "T1098"
+   ],
+   "entities": {
+    "ips": [],
+    "users": [
+     "deploy"
+    ]
+   },
+   "evidence_lines": [
+    2,
+    3
+   ]
+  }
+ ]
+}

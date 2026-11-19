@@ -8,6 +8,8 @@ references = [
     "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
     "Hmimou et al., IEEE Access 13 (2025), doi:10.1109/ACCESS.2025.3602681, Fig. 4",
     "https://attack.mitre.org/techniques/T1190/",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/REQUEST-942-APPLICATION-ATTACK-SQLI.conf",
+    "https://github.com/SigmaHQ/sigma/blob/master/rules/web/webserver_generic/web_sql_injection_in_access_logs.yml",
 ]
 logsource = "web"
 falsepositives = ["Search queries or documentation pages that quote SQL", "Authorized penetration tests"]
@@ -17,12 +19,18 @@ detector = "url_payload"
 category = "SQL Injection"
 blocked_statuses = [403, 406, 429, 444]
 patterns = [
+    # Sigma web_sql_injection_in_access_logs: UNION SELECT, UNION ALL SELECT
     'union(?:\s|/\*.*?\*/)+(?:all\s+)?select',
+    # Sigma: '1'='1 and or 1=1#; CRS 942130 (boolean-based attack)
     ''''\s*(?:or|and)\s*'?\d+'?\s*=\s*'?\d+''',
     '\bor\s+1\s*=\s*1\b',
+    # Sigma: select(sleep(10); CRS 942160 (sleep, benchmark) and 942280 (pg_sleep, waitfor delay)
     '\b(?:sleep|benchmark|pg_sleep)\s*\(',
     '\bwaitfor\s+delay\b',
+    # Sigma: information_schema.tables; CRS 942140 (common database names)
     '\binformation_schema\b',
+    # CRS 942350 (data and structure manipulation after the end of a statement)
     ';\s*(?:drop|delete|insert|update)\s+\w',
+    # CRS 942440 (SQL comment sequence)
     ''''\s*(?:--|#)''',
 ]

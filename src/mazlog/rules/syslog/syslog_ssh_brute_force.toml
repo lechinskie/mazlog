@@ -1,14 +1,16 @@
 id = "syslog_ssh_brute_force"
 title = "SSH brute force"
 status = "stable"
-description = "Repeated failed SSH logins from one IP. If a login from the same IP then succeeds, the finding is CONFIRMED; otherwise the attack is CONTAINED."
+description = "Repeated failed SSH logins from one IP, including attempts with unknown users that the server refuses before a password. If a login from the same IP then succeeds, the finding is CONFIRMED; otherwise the attack is CONTAINED. A burst against many different users is reported as password spraying."
 level = "high"
-tags = ["attack.credential_access", "attack.t1110.001", "attack.initial_access", "attack.t1078"]
+tags = ["attack.credential_access", "attack.t1110.001", "attack.t1110.003", "attack.initial_access", "attack.t1078"]
 references = [
     "Hmimou et al., IEEE Access 13 (2025), doi:10.1109/ACCESS.2025.3602681, Fig. 4",
     "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
     "https://attack.mitre.org/techniques/T1110/001/",
+    "https://attack.mitre.org/techniques/T1110/003/",
     "https://attack.mitre.org/techniques/T1078/",
+    "https://github.com/SigmaHQ/sigma/blob/master/rules/linux/builtin/sshd/lnx_sshd_susp_ssh.yml",
 ]
 logsource = "syslog"
 falsepositives = ["A user or a script retrying a wrong password or key", "Monitoring probes that log in with invalid credentials"]
@@ -17,3 +19,4 @@ falsepositives = ["A user or a script retrying a wrong password or key", "Monito
 detector = "ssh_failure_burst"
 threshold = 5
 window_s = 60
+spray_users = 5

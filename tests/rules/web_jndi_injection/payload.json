@@ -1,0 +1,41 @@
+{
+ "config": {},
+ "findings": [
+  {
+   "category": "JNDI Injection",
+   "tier": "CONFIRMED",
+   "severity": "HIGH",
+   "confidence": 95,
+   "mitre": [
+    "T1190"
+   ],
+   "entities": {
+    "ips": [
+     "203.0.113.99"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    1
+   ]
+  },
+  {
+   "category": "JNDI Injection",
+   "tier": "CONTAINED",
+   "severity": "MEDIUM",
+   "confidence": 73,
+   "mitre": [
+    "T1190"
+   ],
+   "entities": {
+    "ips": [
+     "203.0.113.99"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    2
+   ]
+  }
+ ]
+}

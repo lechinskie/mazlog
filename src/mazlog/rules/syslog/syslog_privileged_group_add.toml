@@ -1,0 +1,17 @@
+id = "syslog_privileged_group_add"
+title = "Account added to a privileged group"
+status = "stable"
+description = "An account added to a group that gives root (usermod, gpasswd, useradd -G)."
+level = "high"
+tags = ["attack.persistence", "attack.privilege_escalation", "attack.t1098"]
+references = [
+    "https://attack.mitre.org/techniques/T1098/",
+    "https://github.com/SigmaHQ/sigma/blob/master/rules/linux/builtin/lnx_privileged_user_creation.yml",
+]
+logsource = "syslog"
+falsepositives = ["Administrators granting sudo to a colleague"]
+
+[detection]
+detector = "privileged_group_add"
+# Sigma lnx_privileged_user_creation: GID 0 (root), 10 (wheel), 27 (sudo)
+groups = ["root", "sudo", "wheel"]

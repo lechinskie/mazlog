@@ -25,8 +25,17 @@ def _ssh_failure_burst(ev: Event, p: dict) -> str | None:
     need = f"{p['threshold']} failed SSH logins from one IP within {p['window_s']}s"
     if ev.event_type == "auth_failure" and ev.source_ip:
         return f"a failed SSH login; the rule needs {need}"
+    if ev.event_type == "auth_invalid_user" and ev.source_ip:
+        return f"an SSH login attempt with an unknown user; the rule needs {need}"
     if ev.event_type == "auth_success" and ev.source_ip:
         return f"a successful login; the rule needs {need} before it"
+    return None
+
+
+def _service_failure_burst(ev: Event, p: dict) -> str | None:
+    if ev.event_type == "service_auth_failure":
+        return (f"a failed {ev.service} authentication; the rule needs {p['threshold']} from one client within "
+                f"{p['window_s']}s")
     return None
 
 
@@ -86,6 +95,7 @@ def _source_zscore(ev: Event, p: dict) -> str | None:
 # Detectors that need several events, with the function that says what a single event is to them.
 NEEDS_MORE_EVENTS: dict[str, Callable[[Event, dict], str | None]] = {
     "ssh_failure_burst": _ssh_failure_burst,
+    "service_failure_burst": _service_failure_burst,
     "sudo_after_failures": _sudo_after_failures,
     "http_404_burst": _http_404_burst,
     "http_login_failure_burst": _http_login_failure_burst,
@@ -98,7 +108,7 @@ NEEDS_MORE_EVENTS: dict[str, Callable[[Event, dict], str | None]] = {
 _FIELDS = (("event_type", "event"), ("timestamp", "time"), ("severity", "severity"), ("source_ip", "source_ip"),
            ("user", "user"), ("method", "method"), ("path", "path"), ("status", "status"), ("size", "size"),
            ("user_agent", "user_agent"), ("target_user", "target_user"), ("command", "command"),
-           ("attempts", "attempts"), ("uid", "uid"))
+           ("attempts", "attempts"), ("uid", "uid"), ("service", "service"))
 
 
 def _run_alone(ev: Event, rule, cfg: dict) -> list[dict]:

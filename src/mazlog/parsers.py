@@ -42,7 +42,12 @@ SUDO_CMD = re.compile(
 SU_OK = re.compile(r"Successful su for (?P<target>\S+) by (?P<user>\S+)")
 SU_SESSION = re.compile(r"pam_unix\(su(?:-l)?:session\): session opened for user (?P<target>[^\s(]+)(?:\(uid=\d+\))? "
                         r"by (?P<user>[^\s(]*)\(uid=(?P<uid>\d+)\)")
-PAM_FAIL = re.compile(r"authentication failure;.*?(?:rhost=(?P<ip>\S*))?\s+user=(?P<user>\S+)")
+PAM_FAIL = re.compile(r"authentication failure;.*?\brhost=(?P<ip>\S*)(?:\s+user=(?P<user>\S+))?")
+PAM_SERVICE = re.compile(r"pam_\w+\((?P<service>[^:)\s]+):auth\)")
+NEW_USER = re.compile(r"new user: name=(?P<user>[^,\s]+), UID=(?P<uid>\d+), GID=(?P<gid>\d+)")
+GROUP_ADD = re.compile(r"add '(?P<user>[^']+)' to group '(?P<group>[^']+)'"
+                       r"|user (?P<user2>\S+) added by \S+ to group (?P<group2>\S+)")
+PASSWORD_CHANGED = re.compile(r"password changed for (?P<user>\S+)")
 SEGFAULT = re.compile(r"segfault at|general protection fault|kernel panic|Out of memory: Kill", re.I)
 
 # --- web access (Apache/Nginx common & combined) -------------------------------
@@ -248,7 +253,7 @@ def parse_syslog(line_no: int, raw: str, year: int) -> SyslogEvent | None:
     if stamp is None:
         return None
     event_type, severity, ip, user = "other", "INFO", None, None
-    target = command = attempts = uid = None
+    target = command = attempts = uid = service = None
     # Each regex needs the literal text tested before it, so most lines skip most of the regexes.
     if "Failed " in msg and (f := SSH_FAILED.search(msg)):
         event_type, severity, user, ip = "auth_failure", "WARN", f["user"], f["ip"]
@@ -270,17 +275,30 @@ def parse_syslog(line_no: int, raw: str, year: int) -> SyslogEvent | None:
         if "uid" in s.groupdict() and s["uid"] is not None:
             uid = int(s["uid"])
     elif "authentication failure;" in msg and (p := PAM_FAIL.search(msg)):
-        service = "sudo" if "sudo" in msg or proc == "sudo" else ("ssh" if "sshd" in msg else proc)
+        named = PAM_SERVICE.search(msg)
+        name = named["service"] if named else proc.partition("(")[0]
         severity, user, ip = "WARN", p["user"], (p["ip"] or None)
-        # sshd PAM failures duplicate the "Failed password" line, so only sudo/su count as failures.
-        event_type = "sudo_auth_failure" if service in ("sudo", "su") else "pam_failure"
+        if name in ("sudo", "su", "su-l") or proc == "sudo":
+            event_type = "sudo_auth_failure"
+        elif name == "sshd" and named:
+            # duplicates the "Failed password" line of the same attempt; the old "sshd(pam_unix)" format
+            # comes from systems that log nothing else about the failure
+            event_type = "pam_failure"
+        else:
+            event_type, service = "service_auth_failure", name
+    elif "new user: " in msg and (n := NEW_USER.search(msg)):
+        event_type, user, uid = "account_created", n["user"], int(n["uid"])
+    elif " to group " in msg and (a := GROUP_ADD.search(msg)):
+        event_type, user = "group_member_added", a["user"] or a["user2"]
+    elif "password changed for " in msg and (c := PASSWORD_CHANGED.search(msg)):
+        event_type, user = "password_changed", c["user"]
     elif _is_crash(msg):
         event_type, severity = "crash", "CRITICAL"
     elif "." in msg and (found := IP_IN_TEXT.search(msg)):
         ip = found.group(0)
     timestamp, epoch, local_time, weekday = stamp
     return SyslogEvent(line_no, raw, event_type, timestamp, epoch, local_time, weekday, severity,
-                       ip and _shared(ip), user and _shared(user), msg, target, command, attempts, uid)
+                       ip and _shared(ip), user and _shared(user), msg, target, command, attempts, uid, service)
 
 
 def parse_web(line_no: int, raw: str) -> WebEvent | None:

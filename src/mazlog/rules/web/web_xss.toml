@@ -7,6 +7,8 @@ tags = ["attack.initial_access", "attack.t1190"]
 references = [
     "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
     "https://attack.mitre.org/techniques/T1190/",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/REQUEST-941-APPLICATION-ATTACK-XSS.conf",
+    "https://github.com/SigmaHQ/sigma/blob/master/rules/web/webserver_generic/web_xss_in_access_logs.yml",
 ]
 logsource = "web"
 falsepositives = ["Search queries or documentation pages that quote HTML or JavaScript", "Authorized penetration tests"]
@@ -16,10 +18,16 @@ detector = "url_payload"
 category = "XSS"
 blocked_statuses = [403, 406, 429, 444]
 patterns = [
+    # CRS 941110 (script tag); Sigma web_xss_in_access_logs: =<script>
     '<\s*script',
+    # CRS 941140 (javascript URI); Sigma: javascript:alert
     'javascript\s*:',
-    '\bon(?:error|load|mouseover|focus)\s*=',
+    # CRS 941120 (event handlers); Sigma: onerror=, onresize=, onload=, onmouseover=
+    '\bon(?:error|load|mouseover|focus|resize)\s*=',
+    # CRS 941160 (HTML injection); Sigma: <iframe, <svg
     '<\s*(?:img|svg|iframe|body)\b[^>]*>',
-    'document\.cookie',
+    # CRS 941180 (deny-list keywords); Sigma: document.cookie, document.domain
+    'document\.(?:cookie|domain)',
+    # CRS 941390 (JavaScript methods); Sigma: ${alert
     '\balert\s*\(',
 ]

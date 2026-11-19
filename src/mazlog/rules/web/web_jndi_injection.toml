@@ -1,0 +1,30 @@
+id = "web_jndi_injection"
+title = "JNDI injection (Log4Shell)"
+status = "stable"
+description = "JNDI lookup strings (${jndi:...}), their nested forms and the paths of the JNDI-Exploit-Kit in the request target, as used against Log4j (CVE-2021-44228). Lookups sent in other headers are not in an access log. Outcome by HTTP status: 2xx = CONFIRMED, blocked = CONTAINED, other = SUSPICIOUS."
+level = "high"
+tags = ["attack.initial_access", "attack.t1190"]
+references = [
+    "Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b",
+    "https://attack.mitre.org/techniques/T1190/",
+    "https://github.com/coreruleset/coreruleset/blob/main/rules/REQUEST-944-APPLICATION-ATTACK-JAVA.conf",
+    "https://github.com/SigmaHQ/sigma/blob/master/rules/web/webserver_generic/web_jndi_exploit.yml",
+    "https://www.cve.org/CVERecord?id=CVE-2021-44228",
+]
+logsource = "web"
+falsepositives = ["Authorized vulnerability scans and penetration tests"]
+
+[detection]
+detector = "url_payload"
+category = "JNDI Injection"
+blocked_statuses = [403, 406, 429, 444]
+patterns = [
+    # CRS 944150 (Log4j / Log4Shell): ${jndi, ${ctx and nested lookups that hide them
+    '\$\{(?:[^}]{0,15}\$\{|jndi|ctx)',
+    # Sigma web_jndi_exploit: paths served by the JNDI-Exploit-Kit
+    '/Basic/(?:Command/Base64/|ReverseShell/|(?:Tomcat|Jetty|Weblogic|JBoss|Websphere|Spring)Memshell)',
+    '/Deserialization/(?:URLDNS/|CommonsCollections1/Dnslog/|CommonsCollections2/Command/Base64/|CommonsBeanutils1/ReverseShell/|Jre8u20/TomcatMemshell)',
+    '/TomcatBypass/(?:Dnslog/|Command/|ReverseShell/|TomcatMemshell|SpringMemshell)',
+    '/GroovyBypass/Command/',
+    '/WebsphereBypass/Upload/',
+]

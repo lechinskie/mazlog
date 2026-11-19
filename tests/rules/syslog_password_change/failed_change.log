@@ -1,0 +1,2 @@
+Nov 17 10:00:00 web01 passwd[4300]: pam_unix(passwd:chauthtok): authentication token manipulation error
+Nov 17 10:00:05 web01 passwd[4300]: password for 'alice' unchanged

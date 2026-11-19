@@ -1,0 +1,14 @@
+Nov 17 10:00:00 mail auth[900]: pam_unix(dovecot:auth): authentication failure; logname= uid=0 euid=0 tty=dovecot ruser=daryl rhost=127.0.0.1  user=daryl
+Nov 17 10:00:01 mail auth[900]: pam_unix(dovecot:auth): authentication failure; logname= uid=0 euid=0 tty=dovecot ruser=daryl rhost=127.0.0.1  user=daryl
+Nov 17 10:01:00 web01 sshd[3000]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=sshd ruser=root rhost=203.0.113.9  user=root
+Nov 17 10:01:01 web01 sshd[3001]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=sshd ruser=root rhost=203.0.113.9  user=root
+Nov 17 10:01:02 web01 sshd[3002]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=sshd ruser=root rhost=203.0.113.9  user=root
+Nov 17 10:01:03 web01 sshd[3003]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=sshd ruser=root rhost=203.0.113.9  user=root
+Nov 17 10:01:04 web01 sshd[3004]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=sshd ruser=root rhost=203.0.113.9  user=root
+Nov 17 10:01:05 web01 sshd[3005]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=sshd ruser=root rhost=203.0.113.9  user=root
+Nov 17 10:02:00 web01 sudo[3100]: pam_unix(sudo:auth): authentication failure; logname= uid=0 euid=0 tty=sudo ruser=bob rhost=  user=bob
+Nov 17 10:02:01 web01 sudo[3101]: pam_unix(sudo:auth): authentication failure; logname= uid=0 euid=0 tty=sudo ruser=bob rhost=  user=bob
+Nov 17 10:02:02 web01 sudo[3102]: pam_unix(sudo:auth): authentication failure; logname= uid=0 euid=0 tty=sudo ruser=bob rhost=  user=bob
+Nov 17 10:02:03 web01 sudo[3103]: pam_unix(sudo:auth): authentication failure; logname= uid=0 euid=0 tty=sudo ruser=bob rhost=  user=bob
+Nov 17 10:02:04 web01 sudo[3104]: pam_unix(sudo:auth): authentication failure; logname= uid=0 euid=0 tty=sudo ruser=bob rhost=  user=bob
+Nov 17 10:02:05 web01 sudo[3105]: pam_unix(sudo:auth): authentication failure; logname= uid=0 euid=0 tty=sudo ruser=bob rhost=  user=bob
