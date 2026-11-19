@@ -610,38 +610,3 @@ def test_correlate_arguments(tmp_path, capsys):
     shutil.copy(access, tmp_path / "old" / "access.log")
     rep = run_json(capsys, access, "--correlate", str(tmp_path / "old" / "access.log"))
     assert [log["filename"] for log in rep["run"]["logs"]] == [access, str(tmp_path / "old" / "access.log")]
-
-
-def test_correlate_joins_sql_injection_and_the_errors_in_the_database_log(tmp_path, capsys):
-    web = [web_line("198.51.100.9", f"14:0{m}:00", "GET /products?id=7") for m in range(5)]
-    web += [web_line("192.0.2.77", f"14:10:0{s}", "GET /products?id=7%27%20UNION%20SELECT%20null--") for s in (1, 3)]
-    db = ['2026-11-17 14:10:01.412 UTC [311] shop@shop ERROR:  syntax error at or near "UNION" at character 52',
-          '2026-11-17 14:10:03.007 UTC [311] shop@shop ERROR:  syntax error at or near "UNION" at character 52',
-          # MySQL keeps refusing a client in the same minutes: related to nothing in the access log
-          *(f"2026-11-17T14:10:{s:02d}.000000Z 9 [Note] Access denied for user 'root'@'203.0.113.60' (using password: YES)"
-            for s in range(10, 18))]
-    (tmp_path / "access.log").write_text("\n".join(web) + "\n")
-    (tmp_path / "postgresql.log").write_text("\n".join(db) + "\n")
-    rep = run_json(capsys, tmp_path / "access.log", "--correlate", tmp_path / "postgresql.log")
-    assert [log["log_type"] for log in rep["run"]["logs"]] == ["web", "db"]
-    (inc,) = rep["incidents"]
-    assert [(f["log"], f["rule"]) for f in inc["findings"]] == [("access.log", "web_sql_injection"),
-                                                               ("postgresql.log", "db_sql_error")]
-    assert inc["entities"] == {"ips": ["192.0.2.77"], "users": ["shop"]}
-    (other,) = rep["other_activity"]
-    assert other["rules"] == ["db_login_brute_force"] and other["entities"]["ips"] == ["203.0.113.60"]
-
-    assert cli(["analyze", str(tmp_path / "postgresql.log"), "--ecs"]) == 0
-    docs = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert {d["rule"]["id"]: d["event"]["category"] for d in docs} == {
-        "db_sql_error": ["database", "intrusion_detection"], "db_login_brute_force": ["database", "intrusion_detection"]}
-
-
-def test_explain_database_lines(capsys):
-    out = explained(capsys, "2026-11-17  9:13:11 8 [Warning] Access denied for user 'app'@'10.0.0.8' (using password: YES)")
-    assert "  log type: db\n  event: db_auth_failure\n  time: 2026-11-17T09:13:11+00:00\n  severity: WARN\n" in out
-    assert "  source_ip: 10.0.0.8\n  user: app\n" in out
-    assert "    db_login_brute_force: needs more events: a refused database login; the rule needs 6 from one client within 60s" in out
-    out = explained(capsys, '2026-11-17 14:10:03.412 CEST [311] shop@shop ERROR:  syntax error at or near "x" at character 4',
-                    "--set", "normalizer.timezone=Europe/Vienna")
-    assert "  time: 2026-11-17T13:10:03.412000+00:00\n" in out and "    db_sql_error: match, SUSPICIOUS, MEDIUM: 1 SQL error message" in out

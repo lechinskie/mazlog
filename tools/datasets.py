@@ -224,25 +224,10 @@ def mawa(d: Path) -> None:
             unzip_all(ZENODO.format(23308212, f"{sim}.zip"), d / "mawa" / sim)
 
 
-def database_samples(d: Path) -> None:
-    """MySQL, MariaDB and PostgreSQL server logs: the brute force samples of the CrowdSec hub tests
-    (https://github.com/crowdsecurity/hub, MIT) and the server logs of the Filebeat module tests
-    (https://github.com/elastic/beats, Apache 2.0)."""
-    hub = "https://raw.githubusercontent.com/crowdsecurity/hub/master/.tests/"
-    for test in ("mysql-bf", "mariadb-bf", "mysql-logs", "pgsql-logs", "pgsql-user-enum"):
-        download(f"{hub}{test}/{test}.log", d / "crowdsec-hub" / test / f"{test}.log")
-    beats = "https://raw.githubusercontent.com/elastic/beats/main/filebeat/module/"
-    for name in ("error", "mariadb-10.4.8", "mysql-ubuntu-5.5.53", "mysql-ubuntu-8.0.15", "mysql-darwin-brew-5.7.10"):
-        download(f"{beats}mysql/error/test/{name}.log", d / "filebeat/mysql" / f"{name}.log")
-    for name in ("10-default", "12-default", "13-log-statement-all", "ubuntu-9.5", "9.6-debian-with-slowlog", "11.4"):
-        download(f"{beats}postgresql/log/test/postgresql-{name}.log", d / "filebeat/postgresql" / f"postgresql-{name}.log")
-
-
 DATASETS = {
     "ait-v1": ait_v1,
     "ait-v2": ait_v2,
     "mawa": mawa,
-    "database-samples": database_samples,
     "organization-x": organization_x,
     "secrepo": secrepo,
     "loghub": loghub,

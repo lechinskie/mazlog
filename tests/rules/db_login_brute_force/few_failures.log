@@ -1,4 +1,0 @@
-2026-11-17  9:13:11 8 [Warning] Access denied for user 'app'@'10.0.0.8' (using password: YES)
-2026-11-17  9:13:14 9 [Warning] Access denied for user 'app'@'10.0.0.8' (using password: YES)
-2026-11-17  9:13:20 10 [Warning] Access denied for user 'app'@'10.0.0.8' (using password: YES)
-2026-11-17  9:40:00 0 [Note] InnoDB: Buffer pool(s) load completed at 261117  9:40:00

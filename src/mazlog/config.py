@@ -59,7 +59,7 @@ SETTINGS: list[Field] = [
     Field("normalizer.default_year", 0, "int", "Year for syslog lines",
           "Classic syslog timestamps have no year. 0 = current year.", 0, 9999),
     Field("normalizer.timezone", "UTC", "timezone", "Time zone of the logs",
-          "Zone of the log times written without a UTC offset (classic syslog, most application and database "
+          "Zone of the log times written without a UTC offset (classic syslog, most application "
           "logs): UTC, an IANA name such as America/Sao_Paulo, or a fixed offset such as -03:00. Every time "
           "is reported in UTC."),
     Field("normalizer.workers", 0, "int", "Parser processes",
@@ -95,10 +95,9 @@ SETTINGS: list[Field] = [
     Field("relator.correlation_window_s", 600, "int", "Correlation window (s)",
           "Findings that share an IP or a user and are closer than this belong together.", 1, 604800),
     Field("relator.session_timeout_s", 125, "int", "Attack session timeout (s)",
-          "With --correlate: web requests and what they cause in another log of the server belong together "
-          "when the effect starts during the requests or at most this long after them. That is a web shell "
-          "or an injected command, then activity of a web server account in a system log; and SQL "
-          "injection, then SQL errors in a database or application log.", 1, 86400,
+          "With --correlate: code running on the server through a web request (a web shell, an injected "
+          "command) and activity of a web server account in a system log belong together when the activity "
+          "starts during those requests or at most this long after them.", 1, 86400,
           "Valeur et al., IEEE TDSC 2004, Section 4.8"),
     Field("relator.web_accounts", ["www-data", "apache", "apache2", "httpd", "nginx", "tomcat"], "list[str]",
           "Web server accounts",

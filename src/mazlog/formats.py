@@ -42,8 +42,7 @@ def _threat(techniques: list[str], tactics: list[str]) -> dict[str, Any]:
 def _categories(finding: dict, logsource: str) -> list[str]:
     """ECS event categories. `logsource` is the rule's: a rule for any log type says nothing about the source."""
     if finding["domain"] == g.SECURITY:
-        return {"web": ["web"], "syslog": ["authentication"], "db": ["database"]}.get(logsource, []) \
-            + ["intrusion_detection"]
+        return {"web": ["web"], "syslog": ["authentication"]}.get(logsource, []) + ["intrusion_detection"]
     return ["web"] if logsource == "web" else ["process"]
 
 

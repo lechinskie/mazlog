@@ -1,4 +1,0 @@
-2026-11-17 14:00:00.004 UTC [101] LOG:  database system is ready to accept connections
-2026-11-17 14:12:00.000 UTC [312] shop@shop ERROR:  duplicate key value violates unique constraint "orders_pkey"
-2026-11-17 14:12:00.000 UTC [312] shop@shop STATEMENT:  INSERT INTO orders (id) VALUES (12)
-2026-11-17 14:30:00.100 UTC [101] LOG:  checkpoint starting: time

@@ -39,12 +39,6 @@ def _service_failure_burst(ev: Event, p: dict) -> str | None:
     return None
 
 
-def _db_failure_burst(ev: Event, p: dict) -> str | None:
-    if ev.event_type == "db_auth_failure":
-        return f"a refused database login; the rule needs {p['threshold']} from one client within {p['window_s']}s"
-    return None
-
-
 def _sudo_after_failures(ev: Event, p: dict) -> str | None:
     if not ev.user:
         return None
@@ -102,7 +96,6 @@ def _source_zscore(ev: Event, p: dict) -> str | None:
 NEEDS_MORE_EVENTS: dict[str, Callable[[Event, dict], str | None]] = {
     "ssh_failure_burst": _ssh_failure_burst,
     "service_failure_burst": _service_failure_burst,
-    "db_failure_burst": _db_failure_burst,
     "sudo_after_failures": _sudo_after_failures,
     "http_404_burst": _http_404_burst,
     "http_login_failure_burst": _http_login_failure_burst,

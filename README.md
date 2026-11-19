@@ -12,7 +12,6 @@ It supports these log types:
 | Web access (Apache/Nginx combined or common) | `access.log`, `ssl_access_log` | SQL injection, XSS, path traversal, command and code injection, file inclusion, template and JNDI injection, scanners, web shells, exposure of `.env`/`.git`, large downloads, login brute force, 5xx bursts |
 | Application logs | `2026-11-17 10:00:01,123 ERROR ...` | errors and exceptions, with their stack traces |
 | JSON lines | one JSON object per line | the same as application logs |
-| Database server logs | MySQL and MariaDB error and general logs, PostgreSQL logs | login brute force and password spraying, SQL errors that show injection being probed |
 
 Every log type is also checked for event rate spikes and for sources with far more events than the others.
 
@@ -135,13 +134,11 @@ INC-001  HIGH  2022-01-24 03:57:01 .. 04:38:06 UTC
   The logs must be of the same server. A directory means every log file in it.
 - Findings of different logs belong together when they share an IP or an account and are at most
   `relator.correlation_window_s` apart, as inside one log.
-- A request and what it causes on the server share neither, so two more links exist. Both need the effect
-  to start during the requests or at most `relator.session_timeout_s` (125 s) after them:
-  - a web shell or an injected command that worked, then an account of the web server
-    (`relator.web_accounts`: `www-data`, `apache`, `nginx`, ...) acting in a system log;
-  - SQL injection in the access log, then SQL errors in the database or application log.
-
-  When several clients sent such requests, the effect goes to the one whose requests came last before it.
+- A request and the process it starts on the server share neither, so there is one more link: a web
+  shell or an injected command that worked, then an account of the web server (`relator.web_accounts`:
+  `www-data`, `apache`, `nginx`, ...) acting in a system log. The activity must start during the requests
+  or at most `relator.session_timeout_s` (125 s) after them. When several clients ran code, it goes to
+  the one whose requests came last before it.
 - The logs must agree on the time. Set `normalizer.timezone` when some of them write local time; mazlog
   warns when logs of different kinds are far apart in time. See [Times](#times).
 - Classic syslog lines have no year. Unless `normalizer.default_year` is set, mazlog takes the year the
@@ -159,10 +156,9 @@ criteria follow NIST SP 800-61r3, where an incident is declared when adverse eve
 
 - Every time in a report is in UTC.
 - A log time written with a UTC offset (access logs, ISO 8601 times with `Z` or `+01:00`) is converted.
-- A log time written without one (classic syslog, most application and database logs) is read in
+- A log time written without one (classic syslog, most application logs) is read in
   `normalizer.timezone`: `UTC` by default, an IANA name such as `America/Sao_Paulo`, or a fixed offset
-  such as `-03:00`. PostgreSQL zone abbreviations other than UTC and GMT (CEST, EST, ...) name no single
-  zone and are read the same way.
+  such as `-03:00`.
 - The business hours of `syslog_off_hours_login` are compared with the time as written in the log.
 
 ```bash
@@ -283,7 +279,7 @@ The settings you will most likely tune:
 | `rules.web_sensitive_file.patterns` | `.env`, `.git/`, `*.sql`, ... | paths that must never be served |
 | `rules.any_rate_spike.z_threshold` / `rules.any_source_outlier.z_threshold` | 3.0 | how unusual a window or a source must be |
 | `relator.correlation_window_s` | 600 | findings closer than this, sharing an IP or user, belong together |
-| `relator.session_timeout_s` / `relator.web_accounts` | 125 / `www-data`, `apache`, ... | with `--correlate`: how long after a request its effect in another log still belongs to it, and the accounts the web server runs as |
+| `relator.session_timeout_s` / `relator.web_accounts` | 125 / `www-data`, `apache`, ... | with `--correlate`: how long after a web shell request the activity of a web server account still belongs to it, and which accounts those are |
 | `normalizer.timezone` | UTC | the zone of log times written without a UTC offset |
 | `coordinator.max_file_mb` | 10240 | largest accepted file; it may be larger than the memory of the machine |
 | `normalizer.workers` | 0 | processes that parse a log of more than 100,000 lines: 0 = one per CPU, at most 8; 1 = none |
@@ -302,14 +298,13 @@ mazlog rules test web_sql_injection    # of one rule
 ```
 
 A rule is one TOML file, `src/mazlog/rules/<logsource>/<id>.toml`, where the logsource is `syslog`, `web`,
-`app`, `db`, or `any` for rules that work on every log type; the id starts with the logsource.
+`app`, or `any` for rules that work on every log type; the id starts with the logsource.
 
 | Log source | Rules |
 |---|---|
 | syslog | `syslog_ssh_brute_force`, `syslog_service_brute_force`, `syslog_sudo_after_failures`, `syslog_service_account_escalation`, `syslog_account_created`, `syslog_privileged_group_add`, `syslog_password_change`, `syslog_off_hours_login`, `syslog_unknown_ip_login`, `syslog_process_crash` |
 | web | `web_scan_404`, `web_scanner_user_agent`, `web_sql_injection`, `web_xss`, `web_path_traversal`, `web_command_injection`, `web_file_inclusion`, `web_code_injection`, `web_template_injection`, `web_jndi_injection`, `web_sensitive_file`, `web_shell`, `web_shell_known_name`, `web_large_response`, `web_login_brute_force`, `web_error_burst`, `web_server_error` |
-| app | `app_exception`, `app_sql_error` |
-| db | `db_login_brute_force`, `db_sql_error` |
+| app | `app_exception` |
 | any | `any_rate_spike`, `any_source_outlier` |
 
 A rule file:
@@ -335,8 +330,8 @@ window_s = 60
 ```
 
 `tags`, `references` and `falsepositives` are optional. The builtin rules reference the ATT&CK page of each
-technique in their tags and, where one exists, the OWASP Core Rule Set file, the Sigma rule or the CrowdSec
-scenario that detects the same attack. The first tactic in the tags is the stage shown for the rule's
+technique in their tags and, where one exists, the OWASP Core Rule Set file or the Sigma rule that detects the
+same attack. The first tactic in the tags is the stage shown for the rule's
 findings in the terminal report. The rules that report faults instead of attacks (`web_server_error`, `app_exception`,
 `syslog_process_crash`) have no technique. The detectors are in `src/mazlog/detectors/`; each
 declares its parameters with their type and range. The rule file sets their defaults and the configuration

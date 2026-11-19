@@ -13,7 +13,7 @@ from typing import Any, NamedTuple
 from urllib.parse import unquote_plus
 from zoneinfo import ZoneInfo
 
-from .events import AppEvent, DbEvent, Event, SyslogEvent, WebEvent
+from .events import AppEvent, Event, SyslogEvent, WebEvent
 from .profile import Profile, ProfileSpec
 
 SEVERITIES = ("DEBUG", "INFO", "WARN", "ERROR", "CRITICAL")
@@ -72,30 +72,6 @@ STACK_FRAME = re.compile(
     r"^(?:\s+at\s|\s+File \"|Traceback \(most recent call last\)|Caused by:|\s+\.\.\. \d+ more"
     r"|[\w.$]+(?:Exception|Error)(?::|$)|\s{2,}\S)"
 )
-# --- database server logs ------------------------------------------------------
-# MySQL and MariaDB error log and general query log: 2020-04-16T05:13:40.861934Z 344 [Note] ...,
-# 2021-11-09  5:13:11 8 [Warning] ..., 161209 14:18:50 [Warning] ..., 2023-07-31T08:34:16.116872Z 14 Connect ...
-MYSQL = re.compile(
-    r"^(?:(?P<date>\d{4}-\d\d-\d\d)[T ] ?(?P<time>\d{1,2}:\d\d:\d\d(?:\.\d+)?)(?P<zone>Z|[+-]\d\d:\d\d)?"
-    r"|(?P<short>\d{6}) {1,2}(?P<time2>\d{1,2}:\d\d:\d\d))"
-    r"\s+(?:(?P<thread>\d+)\s+)?"
-    r"(?:\[(?P<level>Note|Warning|ERROR|System)\]|(?P<cmd>Connect|Query|Quit|Init DB|Prepare|Execute|Close stmt|"
-    r"Field List|Statistics|Ping)(?=\s|$))\s*(?P<msg>.*)$"
-)
-# PostgreSQL with the default log_line_prefix or one that adds the client and "user@database":
-# 2020-04-15 12:04:45.416 CEST [24981] FATAL:  password authentication failed for user "root"
-PGSQL = re.compile(
-    r"^(?P<lead>(?:[0-9a-fA-F:.]+ )?)(?P<ts>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?) "
-    r"(?P<zone>[A-Z]{2,5}|[+-]\d\d(?::?\d\d)?)(?P<prefix>[ :].*?)??"
-    r"\b(?P<level>DEBUG[1-5]?|LOG|INFO|NOTICE|WARNING|ERROR|FATAL|PANIC|STATEMENT|DETAIL|HINT|CONTEXT|LOCATION|QUERY):"
-    r"\s+(?P<msg>.*)$"
-)
-MYSQL_DENIED = re.compile(r"Access denied for user '(?P<user>[^']*)'@'(?P<host>[^']*)'")
-PGSQL_DENIED = re.compile(r"\w+ authentication failed for user \"(?P<user>[^\"]*)\"")
-PGSQL_SESSION = re.compile(r"(?P<user>[\w.$-]+)@[\w.$-]+")
-_DB_LEVELS = {"Note": "INFO", "System": "INFO", "Warning": "WARN", "WARNING": "WARN", "ERROR": "ERROR",
-              "FATAL": "ERROR", "PANIC": "CRITICAL"}
-
 IP_IN_TEXT = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
 USER_IN_TEXT = re.compile(r"\buser(?:name)?[=: ]+['\"]?(?P<user>[\w.@-]+)", re.I)
 
@@ -277,8 +253,6 @@ def detect_line_type(line: str) -> str:
         return "syslog"
     if APP.match(line) or line.lstrip().startswith("{"):
         return "app"
-    if MYSQL.match(line) or PGSQL.match(line):
-        return "db"
     return "unknown"
 
 
@@ -350,10 +324,6 @@ def parse_syslog(line_no: int, raw: str, year: int) -> SyslogEvent | None:
             event_type = "pam_failure"
         else:
             event_type, service = "service_auth_failure", name
-    elif "Access denied for user " in msg and (d := MYSQL_DENIED.search(msg)):
-        # MySQL or MariaDB writing its error log to syslog
-        event_type, severity, user, service = "service_auth_failure", "WARN", d["user"] or None, proc
-        ip = d["host"] if IP_IN_TEXT.fullmatch(d["host"]) else None
     elif "new user: " in msg and (n := NEW_USER.search(msg)):
         event_type, user, uid = "account_created", n["user"], int(n["uid"])
     elif " to group " in msg and (a := GROUP_ADD.search(msg)):
@@ -441,46 +411,6 @@ def parse_json(line_no: int, raw: str) -> AppEvent | None:
                     pick("user"), str(pick("message") or ""), None)
 
 
-def parse_db(line_no: int, raw: str) -> DbEvent | None:
-    """A line of a MySQL, MariaDB or PostgreSQL server log."""
-    ip = user = None
-    m = MYSQL.match(raw) if raw[:1].isdigit() else None
-    if m:
-        if m["short"]:
-            s = m["short"]
-            stamp = _iso_time(f"20{s[:2]}-{s[2:4]}-{s[4:]}T{m['time2']:0>8}")
-        else:
-            zone_ = "+00:00" if m["zone"] == "Z" else m["zone"] or ""
-            stamp = _iso_time(f"{m['date']}T{m['time']:0>8}{zone_}")
-        level, msg = _DB_LEVELS.get(m["level"], "INFO"), m["msg"]
-        denied = MYSQL_DENIED.search(msg) if "Access denied" in msg else None
-        if denied:
-            user = denied["user"] or None
-            ip = denied["host"] if IP_IN_TEXT.fullmatch(denied["host"]) or ":" in denied["host"] else None
-    else:
-        m = PGSQL.match(raw)
-        if not m:
-            return None
-        zone_ = m["zone"]
-        # UTC and numeric offsets say when; an abbreviation such as CEST or EST names no single zone, so
-        # the time is read like one written without a zone
-        offset = "+00:00" if zone_ in ("UTC", "GMT") else zone_ if zone_[0] in "+-" else ""
-        stamp = _iso_time(m["ts"].replace(" ", "T") + offset)
-        level, msg = _DB_LEVELS.get(m["level"], "DEBUG" if m["level"].startswith("DEBUG") else "INFO"), m["msg"]
-        where = m["lead"] + (m["prefix"] or "")
-        found = IP_IN_TEXT.search(where)
-        ip = found.group(0) if found else None
-        session = PGSQL_SESSION.search(where)
-        user = session["user"] if session else None
-        denied = PGSQL_DENIED.search(msg) if "authentication failed" in msg else None
-        if denied:
-            user = denied["user"] or user
-    if stamp is None:
-        return None
-    return DbEvent(line_no, raw, "db_auth_failure" if denied else "db_log", stamp[0], stamp[1], level,
-                   ip and _shared(ip), user and _shared(user), msg)
-
-
 def _stack_frame(line_no: int, raw: str, prev: Event) -> AppEvent:
     parent = prev.parent_line if prev.event_type == "stack_frame" else prev.line
     return AppEvent(line_no, raw, "stack_frame", prev.timestamp, prev.epoch, prev.severity, prev.source_ip,
@@ -491,33 +421,26 @@ def parse_line(line_no: int, raw: str, year: int, prev: Event | None, log_type: 
     """Parse one line.
 
     `prev` is the previous parsed event (for stack-trace continuation). `log_type` is the type of the file,
-    if known: its parser is tried first. Except in a database log, the result is the same as trying web,
-    syslog, application, JSON and database in that order, because the earlier parsers are still tried on
-    the lines they could match. A database log is read as one first: some of its lines also look like
-    application log lines.
+    if known: its parser is tried first. The result is the same as trying web, syslog, application and
+    JSON in that order, because the earlier parsers are still tried on the lines they could match.
     """
     if not raw.strip():
         return None
     if log_type == "syslog":
         ev = parse_syslog(line_no, raw, year)
         if ev is None:
-            ev = parse_web(line_no, raw) or parse_app(line_no, raw) or parse_json(line_no, raw) \
-                or parse_db(line_no, raw)
+            ev = parse_web(line_no, raw) or parse_app(line_no, raw) or parse_json(line_no, raw)
         elif '] "' in raw:
             ev = parse_web(line_no, raw) or ev
     elif log_type == "app":
         ev = parse_app(line_no, raw)
         if ev is None:
-            ev = parse_web(line_no, raw) or parse_syslog(line_no, raw, year) or parse_json(line_no, raw) \
-                or parse_db(line_no, raw)
+            ev = parse_web(line_no, raw) or parse_syslog(line_no, raw, year) or parse_json(line_no, raw)
         elif raw[10:11] == "T":
             ev = parse_syslog(line_no, raw, year) or ev
-    elif log_type == "db":
-        ev = parse_db(line_no, raw) or parse_web(line_no, raw) or parse_syslog(line_no, raw, year) \
-            or parse_app(line_no, raw) or parse_json(line_no, raw)
     else:
         ev = parse_web(line_no, raw) or parse_syslog(line_no, raw, year) or parse_app(line_no, raw) \
-            or parse_json(line_no, raw) or parse_db(line_no, raw)
+            or parse_json(line_no, raw)
     if ev is None and prev is not None and prev.log_type == "app" and STACK_FRAME.match(raw):
         ev = _stack_frame(line_no, raw, prev)
     return ev

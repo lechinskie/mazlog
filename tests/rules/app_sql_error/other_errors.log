@@ -1,3 +1,0 @@
-2026-11-17 14:11:00,000 ERROR [worker-1] Payment gateway timeout after 30s
-2026-11-17 14:11:05,000 WARN [http-2] Slow query (2.4s): SELECT * FROM orders WHERE customer_id = 12
-2026-11-17 14:11:09,000 INFO [http-2] GET /orders 200

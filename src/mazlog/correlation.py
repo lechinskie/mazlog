@@ -7,14 +7,11 @@ activity.
 
 Two findings are related in one of two ways (Valeur et al., IEEE TDSC 2004):
   attack thread   they share an IP or a user and are close in time;
-  attack session  a web finding and, soon after, what the request caused in another log of the same
-                  server. The request and its effect share no IP and no user, so only the service links
-                  them. Two effects are known:
-                    code running on the server (a web shell, an injected command), then an account of
-                    the web server acting in a system log;
-                    SQL injection, then SQL errors in a database or application log.
-                  When several clients sent such requests in that time, the effect goes to the one whose
-                  requests came last before it.
+  attack session  a web finding shows code running on the server (a web shell, an injected command),
+                  and soon after, in a system log of the same server, a host finding shows an account
+                  of the web server acting. The request and the process it started share no IP and no
+                  user, so only the service links them. When several clients ran code in that time,
+                  the activity goes to the one whose requests came last before it.
 """
 
 from __future__ import annotations
@@ -25,7 +22,6 @@ from . import governance as g
 
 INCIDENT_SEVERITIES = ("HIGH", "CRITICAL")
 CODE_EXECUTION = {"Execution", "Persistence"}  # tactics of a web finding that put code on the server
-SQL_INJECTION, SQL_ERROR = "SQL Injection", "SQL Error"  # finding categories
 
 
 def _thread(a: dict, b: dict, window: float) -> bool:
@@ -33,9 +29,9 @@ def _thread(a: dict, b: dict, window: float) -> bool:
     return gap <= window
 
 
-def _sessions(web: list[dict], effect: dict, timeout: float) -> list[dict]:
-    """The web findings the effect continues: those whose requests came last before it started."""
-    start = effect["first_epoch"]
+def _sessions(web: list[dict], host: dict, timeout: float) -> list[dict]:
+    """The web findings the host finding continues: those whose requests came last before it started."""
+    start = host["first_epoch"]
     near = [w for w in web if w["first_epoch"] <= start <= w["last_epoch"] + timeout]
     latest = max((min(w["last_epoch"], start) for w in near), default=None)
     return [w for w in near if min(w["last_epoch"], start) == latest]
@@ -65,19 +61,13 @@ def related(findings: list[dict], cfg: dict, log_types: dict[str, str] | None = 
                 parent[find(i)] = find(j)
     if log_types:
         kind = {i: log_types.get(findings[i].get("log")) for i in timed}
-        web = [i for i in timed if kind[i] == "web"]
-        sessions = (
-            ([i for i in web if findings[i]["tier"] == g.CONFIRMED
-              and CODE_EXECUTION.intersection(findings[i].get("tactics", ()))],
-             [i for i in timed if kind[i] == "syslog" and accounts.intersection(findings[i]["entities"]["users"])]),
-            ([i for i in web if findings[i]["category"] == SQL_INJECTION],
-             [i for i in timed if kind[i] in ("db", "app") and findings[i]["category"] == SQL_ERROR]),
-        )
-        for requests, effects in sessions:
-            at = {id(findings[i]): i for i in requests}
-            for j in effects:
-                for w in _sessions([findings[i] for i in requests], findings[j], timeout):
-                    parent[find(at[id(w)])] = find(j)
+        web = [i for i in timed if kind[i] == "web" and findings[i]["tier"] == g.CONFIRMED
+               and CODE_EXECUTION.intersection(findings[i].get("tactics", ()))]
+        host = [i for i in timed if kind[i] == "syslog" and accounts.intersection(findings[i]["entities"]["users"])]
+        at = {id(findings[i]): i for i in web}
+        for j in host:
+            for w in _sessions([findings[i] for i in web], findings[j], timeout):
+                parent[find(at[id(w)])] = find(j)
     groups: dict[int, list[dict]] = {}
     for i, f in enumerate(findings):
         groups.setdefault(find(i), []).append(f)

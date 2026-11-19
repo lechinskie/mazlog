@@ -277,8 +277,8 @@ def cmd_analyze(args) -> int:
             progress.done()
             if not rep["summary"]["events"] and not args.quiet:
                 what = "has no event inside the time window" if window and rep["run"]["log_type"] != "unknown" else \
-                    "was not understood: it is not a syslog, web access, application, JSON lines or database " \
-                    "server log, so nothing in it was analyzed"
+                    "was not understood: it is not a syslog, web access, application or JSON lines log, so " \
+                    "nothing in it was analyzed"
                 print(f"mazlog: warning: {shown} {what}", file=sys.stderr)
             reports.append(rep)
     finally:
@@ -548,7 +548,7 @@ def build_parser() -> Parser:
 
     a = sub(cmds, "analyze", [setting], help="analyze log files",
             description="Analyze log files: syslog such as auth.log, Apache/Nginx access logs, application "
-                        "logs, JSON lines or\ndatabase server logs, plain or gzip-compressed. A directory means every log file in it. "
+                        "logs or JSON lines,\nplain or gzip-compressed. A directory means every log file in it. "
                         "Use - to read standard input.\nEach file is analyzed on its own, unless --correlate "
                         "names logs of the same server to analyze together.",
             epilog=_examples("mazlog analyze /var/log/auth.log", "mazlog analyze /var/log/apache2/ --min-level HIGH",
