@@ -275,6 +275,11 @@ def cmd_analyze(args) -> int:
                     while temps:
                         temps.pop().unlink(missing_ok=True)
             progress.done()
+            if not rep["summary"]["events"] and not args.quiet:
+                what = "has no event inside the time window" if window and rep["run"]["log_type"] != "unknown" else \
+                    "was not understood: it is not a syslog, web access, application, JSON lines or database " \
+                    "server log, so nothing in it was analyzed"
+                print(f"mazlog: warning: {shown} {what}", file=sys.stderr)
             reports.append(rep)
     finally:
         for t in temps:

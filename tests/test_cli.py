@@ -583,6 +583,20 @@ def test_correlate_needs_the_time_zone_of_logs_that_write_none(tmp_path, capsys)
     assert "unknown time zone 'Mars/Phobos'" in capsys.readouterr().err
 
 
+def test_a_log_that_is_not_understood_is_named(tmp_path, capsys):
+    access, _ = server_logs(tmp_path)
+    export = tmp_path / "dml.csv"
+    export.write_text('"ID","DATA_HORA","COMANDO_SQL"\n15,2026-11-17 14:05:10.000,"insert into ""T""(""A"") values (1);"\n')
+    assert cli(["analyze", access, "--correlate", str(export), "--color", "never"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith("2 logs (access.log, dml.csv): 1 incident")
+    assert f"mazlog: warning: {export} was not understood" in captured.err
+    assert cli(["analyze", access, "--from", "2030-01-01"]) == 0
+    assert "has no event inside the time window" in capsys.readouterr().err
+    assert cli(["analyze", str(export), "-q"]) == 0
+    assert capsys.readouterr().err == ""
+
+
 def test_correlate_arguments(tmp_path, capsys):
     access, auth = server_logs(tmp_path)
     assert cli(["analyze", "--correlate", access, auth, "-q"]) == 0
