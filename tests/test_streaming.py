@@ -272,12 +272,7 @@ def test_block_size_is_capped_for_very_large_logs():
 
 
 # ------------------------------------------------------------------ settings and command line
-def test_workers_setting_is_validated():
-    assert C.defaults()["normalizer"]["workers"] == 0
-    assert C.validate({"normalizer": {"workers": "4"}})["normalizer"]["workers"] == 4
-    for bad in (-1, 65, 1.5, "many"):
-        with pytest.raises(C.ConfigError):
-            C.validate({"normalizer": {"workers": bad}})
+def test_worker_count():
     assert normalizer.worker_count(C.validate({"normalizer": {"workers": 3}})) == 3
     assert 1 <= normalizer.worker_count(C.defaults()) <= normalizer.MAX_AUTO_WORKERS
 

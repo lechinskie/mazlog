@@ -20,6 +20,7 @@ import shutil
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 from . import __version__
@@ -188,8 +189,6 @@ def _read_input(item: Path | str, cfg: dict, temps: list[Path], full_name: bool)
 def _warn_if_apart(logs: list[dict]) -> None:
     """Logs of different kinds that are far apart in time cannot show the same incident. When they were
     written in the same hours, the usual cause is a log that writes local time without saying so."""
-    from datetime import datetime
-
     spans = [(log["log_type"], datetime.fromisoformat(log["start_ts"]), datetime.fromisoformat(log["end_ts"]))
              for log in logs if log["start_ts"]]
     pairs = [(a, b) for n, a in enumerate(spans) for b in spans[n + 1:] if a[0] != b[0]]

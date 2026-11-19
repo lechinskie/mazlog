@@ -61,7 +61,7 @@ def to_ecs(rep: dict, rules: dict) -> list[dict[str, Any]]:
     """One ECS alert document per finding. `rules` gives the rule titles (config.RULES)."""
     run, docs = rep["run"], []
     log_types = {log["filename"]: log["log_type"] for log in run.get("logs", [run])}
-    for key, grp in ((key, grp) for key in GROUPS for grp in rep[key]):
+    for kind, grp in ((kind, grp) for kind in GROUPS for grp in rep[kind]):
         for f in grp["findings"]:
             rule = rules.get(f["rule"])
             log = f.get("log", run.get("filename"))
@@ -90,7 +90,7 @@ def to_ecs(rep: dict, rules: dict) -> list[dict[str, Any]]:
             if path:
                 doc["url"] = {"path": path}
             doc["log"] = {"file": {"path": log}}
-            doc["mazlog"] = {"incident_id" if key == "incidents" else "activity_id": grp["id"],
+            doc["mazlog"] = {"incident_id" if kind == "incidents" else "activity_id": grp["id"],
                              "finding_id": f["id"], "tier": f["tier"], "confidence": f["confidence"]}
             docs.append(doc)
     return docs

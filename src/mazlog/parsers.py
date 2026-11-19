@@ -16,7 +16,6 @@ from zoneinfo import ZoneInfo
 from .events import AppEvent, Event, SyslogEvent, WebEvent
 from .profile import Profile, ProfileSpec
 
-SEVERITIES = ("DEBUG", "INFO", "WARN", "ERROR", "CRITICAL")
 _LEVEL_MAP = {
     "TRACE": "DEBUG", "DEBUG": "DEBUG", "FINE": "DEBUG",
     "INFO": "INFO", "NOTICE": "INFO",

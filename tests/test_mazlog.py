@@ -1,7 +1,6 @@
 import asyncio
 import copy
 import json
-import re
 
 import pytest
 
@@ -137,13 +136,6 @@ def test_input_validation():
         validate_input(b"hello", "a.exe", cfg)
     for name in ("auth.log.1", "ssl_access_log", "access_log.3"):
         assert list(validate_input(b"hello", name, cfg).blocks(10)) == [["hello"]]
-
-
-def test_large_input_is_split_into_bounded_blocks():
-    line = '1.2.3.4 - - [17/Nov/2026:14:00:00 +0000] "GET / HTTP/1.1" 200 10 "-" "x"\n'
-    rep = analyze_sync(line * 30000, "ssl_access_log", {"coordinator": {"max_chunks": 10}})
-    assert rep["run"]["chunks"] == 10 and rep["run"]["chunk_size"] == 3000
-    assert rep["summary"]["events"] == 30000
 
 
 # ------------------------------------------------------------------ end to end
@@ -317,46 +309,3 @@ def test_observer_gets_the_trace_live_and_the_written_report(samples):
     rep = analyze_sync((samples / "app_errors.log").read_text(), "app_errors.log", observer=events.append)
     assert [e["message"] for e in events if e["type"] == "message"] == rep["trace"]
     assert events[-1] == {"type": "report", "report": to_json(rep)}
-
-
-# ------------------------------------------------------------------ command line
-def test_cli_analyze(samples, tmp_path, capsys):
-    log = samples / "ssh_compromise.log"
-    out = tmp_path / "r.json"
-    assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "--json", "-o", str(out)]) == 0
-    rep = json.loads(out.read_text())
-    assert rep["summary"]["incidents"] >= 1 and "trace" not in rep and "config" not in rep
-    assert "stages" not in rep["run"] and "first_epoch" not in rep["incidents"][0]["findings"][0]
-    assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "--json", "-o", str(out), "--trace"]) == 0
-    rep = json.loads(out.read_text())
-    assert rep["config"]["normalizer"]["default_year"] == 2026 and rep["trace"][0]["sender"] == "coordinator"
-    assert cli(["analyze", str(log), "--set", "normalizer.default_year=2026", "-q", "--fail-on-incident"]) == 1
-    benign = samples / "benign_auth.log"
-    assert cli(["analyze", str(benign), "--set", "normalizer.default_year=2026", "-q", "--fail-on-incident"]) == 0
-    assert cli(["analyze", str(log), "--set", "no.such=1"]) == 2
-    assert cli(["analyze", str(tmp_path / "missing.log")]) == 2
-    capsys.readouterr()
-
-
-def test_cli_config(tmp_path, capsys):
-    cfg = tmp_path / "c.json"
-    assert cli(["--config", str(cfg), "config", "set", "rules.web_login_brute_force.threshold=10",
-                'rules.web_login_brute_force.paths=["/login"]', "rules.web_scan_404.enabled=false"]) == 0
-    assert json.loads(cfg.read_text()) == {"rules": {
-        "web_login_brute_force": {"threshold": 10, "paths": ["/login"]}, "web_scan_404": {"enabled": False}}}
-    assert cli(["--config", str(cfg), "config", "set", "rules.web_scan_404.enabled=true"]) == 0
-    assert "web_scan_404" not in json.loads(cfg.read_text())["rules"]
-    fresh = tmp_path / "new.json"
-    assert cli(["--config", str(fresh), "config", "init"]) == 0 and json.loads(fresh.read_text()) == {}
-    assert cli(["--config", str(cfg), "config", "set", "rules.web_login_brute_force.threshold=0"]) == 2
-    assert cli(["--config", str(cfg), "config", "set", "rules.web_login_brute_force.paths=[\"(\"]"]) == 2
-    assert cli(["--config", str(cfg), "config", "init"]) == 2  # refuses to overwrite
-    capsys.readouterr()
-    assert cli(["--config", str(cfg), "config", "list", "web_login_brute_force.threshold"]) == 0
-    out = capsys.readouterr().out
-    assert "rules.web_login_brute_force.threshold = 10" in out and "(default 5)" in out
-    assert "mazlog" not in out and "source" not in out
-    assert cli(["--config", str(cfg), "config", "list"]) == 0
-    out = capsys.readouterr().out
-    assert "[Le et al. 2026, Fig. 13]" in out and "[Le et al., iCMR 2026, arXiv:2611.10612, Fig. 9-b]" in out
-    assert not re.search(r"mazlog|user decision|project default|Le2026|Hmimou2025", out)

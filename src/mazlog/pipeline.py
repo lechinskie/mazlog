@@ -19,22 +19,6 @@ from .parsers import detect_file_type, written_year
 from .source import LogSource
 from .timewindow import restrict
 
-AGENT_INFO = {
-    "coordinator": {"title": "1. Coordinator", "role": "Validates input, detects log type, splits into blocks, "
-                    "keeps original lines, tracks stages.", "papers": "Hmimou et al. 2025, Task Dispatcher; Le et al. 2026, Log Segmenter"},
-    "normalizer": {"title": "2. Normalizer", "role": "Regex parsing into events: ISO 8601 time, severity, IP, "
-                   "user, message, line.", "papers": "Le et al. 2026, Header/Body/Tail Formatters; Hmimou et al. 2025, ELK stage"},
-    "signatures": {"title": "3. Signature Detector", "role": "Known attack and error patterns, mapped to MITRE ATT&CK.",
-                   "papers": "Hmimou et al. 2025, Suricata/RegEx stage; Le et al. 2026, Forensic Security Analysis"},
-    "anomaly": {"title": "4. Anomaly Detector", "role": "z-score over time windows and sources.",
-                "papers": "Hmimou et al. 2025, Fig. 4"},
-    "verifier": {"title": "5. Verifier", "role": "Verbatim evidence, confidence caps, domain isolation, severity alignment.",
-                 "papers": "Le et al. 2026, Hallucination Guard"},
-    "relator": {"title": "6. Relator", "role": "Correlates findings by entity and time into incidents, decides which are detected, builds the report.",
-                "papers": "Hmimou et al. 2025, Contextual Recommendation System; Le et al. 2026, Aggregator and Reporting"},
-}
-
-
 async def analyze(data: bytes | str | os.PathLike, filename: str | None = None, cfg: dict | None = None,
                   observer: Observer | None = None, delay_ms: int = 0,
                   timeout: float = 600, extra_findings=None, time_from: datetime | None = None,
