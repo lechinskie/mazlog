@@ -476,7 +476,9 @@ The log is a `Path`, or its content as `bytes` or `str`. The logs of one server 
 ```python
 from mazlog.pipeline import correlate_sync
 
-report = correlate_sync([Path("access.log"), Path("auth.log")], {"normalizer": {"timezone": "America/Sao_Paulo"}})
+report = correlate_sync(
+    [Path("access.log"), Path("auth.log")], {"normalizer": {"timezone": "America/Sao_Paulo"}}
+)
 ```
 
 `analyze()`, the async version, also accepts an `observer` callback that receives every agent message as it
@@ -507,6 +509,7 @@ Related findings are an incident when their severity is HIGH or CRITICAL and non
 
 ```bash
 uv pip install -e '.[dev]' && python -m pytest       # the tests
+ruff check . && ruff format .                        # lint and format
 python tools/datasets.py                             # download the public datasets into ./datasets
 python tools/evaluate.py                             # score mazlog on them, one log at a time and correlated
 python tools/bench.py                                # wall time and peak memory

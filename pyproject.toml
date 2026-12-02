@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff>=0.17"]
 demo = ["fastapi>=0.110", "uvicorn[standard]>=0.29"]
 
 [project.scripts]
@@ -22,3 +22,10 @@ packages = ["src/mazlog"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests", "tools"]
+
+[tool.ruff.lint]
+ignore = ["BLE001"]

@@ -10,8 +10,8 @@ import pytest
 from mazlog import config as C
 from mazlog import governance as g
 from mazlog import ruletest
-from mazlog.detectors import DETECTORS
 from mazlog.cli import main as cli
+from mazlog.detectors import DETECTORS
 from mazlog.pipeline import analyze_sync
 from mazlog.rules import RULES_DIR, RuleError, builtin_rules, parse_rule
 
@@ -21,10 +21,12 @@ VALID = (RULES_DIR / "web" / "web_scan_404.toml").read_text()
 
 def test_builtin_rules_are_consistent():
     assert len(RULES) == len(list(RULES_DIR.glob("*/*.toml"))) >= 30
+
     for rule in RULES.values():
         assert set(rule.techniques) <= set(g.MITRE), rule.id
         assert {g.technique_url(t) for t in rule.techniques} <= set(rule.references), rule.id
         assert f"rules.{rule.id}.enabled" in C.FIELDS
+
         for p in DETECTORS[rule.detector].params:
             assert p.type in C.TYPES
             assert C.FIELDS[f"rules.{rule.id}.{p.name}"].default == rule.params[p.name]
@@ -43,41 +45,58 @@ def test_valid_rule_file(tmp_path):
     assert rule.params == {"threshold": 20, "window_s": 60} and rule.techniques == ["T1595.003"]
 
 
-@pytest.mark.parametrize("change, message", [
-    (lambda s: s.replace('status = "stable"', 'status = "done"'), "status must be one of"),
-    (lambda s: s.replace('level = "medium"', 'level = "urgent"'), "level must be one of"),
-    (lambda s: s.replace('title = "Web scanning (404 burst)"\n', ""), "'title' is required"),
-    (lambda s: s.replace('id = "web_scan_404"', 'id = "Web-Scan"'), "lowercase words"),
-    (lambda s: s.replace('id = "web_scan_404"', 'id = "web_other"'), "must be named <id>.toml"),
-    (lambda s: s.replace('id = "web_scan_404"', 'id = "syslog_scan_404"'), "must start with '<logsource>_'"),
-    (lambda s: s.replace('logsource = "web"', 'logsource = "dns"'), "logsource must be one of"),
-    (lambda s: s.replace('"attack.t1595.003"', '"T1595.003"'), "tag 'T1595.003'"),
-    (lambda s: re.sub(r"references = \[.*?\]", 'references = "Le"', s, flags=re.S), "'references' must be a list of strings"),
-    (lambda s: 'owner = "me"\n' + s, "unknown field: owner"),
-    (lambda s: s.replace('detector = "http_404_burst"', 'detector = "nope"'), "unknown detector 'nope'"),
-    (lambda s: s.replace("window_s = 60\n", ""), "missing: window_s"),
-    (lambda s: s + "burst = 3\n", "unknown: burst"),
-    (lambda s: s.replace("threshold = 20", "threshold = "), "invalid TOML"),
-])
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (lambda s: s.replace('status = "stable"', 'status = "done"'), "status must be one of"),
+        (lambda s: s.replace('level = "medium"', 'level = "urgent"'), "level must be one of"),
+        (lambda s: s.replace('title = "Web scanning (404 burst)"\n', ""), "'title' is required"),
+        (lambda s: s.replace('id = "web_scan_404"', 'id = "Web-Scan"'), "lowercase words"),
+        (lambda s: s.replace('id = "web_scan_404"', 'id = "web_other"'), "must be named <id>.toml"),
+        (
+            lambda s: s.replace('id = "web_scan_404"', 'id = "syslog_scan_404"'),
+            "must start with '<logsource>_'",
+        ),
+        (lambda s: s.replace('logsource = "web"', 'logsource = "dns"'), "logsource must be one of"),
+        (lambda s: s.replace('"attack.t1595.003"', '"T1595.003"'), "tag 'T1595.003'"),
+        (
+            lambda s: re.sub(r"references = \[.*?\]", 'references = "Le"', s, flags=re.DOTALL),
+            "'references' must be a list of strings",
+        ),
+        (lambda s: 'owner = "me"\n' + s, "unknown field: owner"),
+        (
+            lambda s: s.replace('detector = "http_404_burst"', 'detector = "nope"'),
+            "unknown detector 'nope'",
+        ),
+        (lambda s: s.replace("window_s = 60\n", ""), "missing: window_s"),
+        (lambda s: s + "burst = 3\n", "unknown: burst"),
+        (lambda s: s.replace("threshold = 20", "threshold = "), "invalid TOML"),
+    ],
+)
 def test_invalid_rule_file(tmp_path, change, message):
     with pytest.raises(RuleError) as err:
         parse_rule(write(tmp_path, change(VALID)))
+
     assert message in str(err.value) and "web_scan_404.toml" in str(err.value)
 
 
-@pytest.mark.parametrize("change, message", [
-    (lambda s: s.replace("threshold = 20", "threshold = 1"), "threshold: must be >= 2"),
-    (lambda s: s.replace("threshold = 20", 'threshold = "20"'), "threshold: expected int"),
-    (lambda s: s.replace("threshold = 20", "threshold = true"), "threshold: expected integer"),
-])
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (lambda s: s.replace("threshold = 20", "threshold = 1"), "threshold: must be >= 2"),
+        (lambda s: s.replace("threshold = 20", 'threshold = "20"'), "threshold: expected int"),
+        (lambda s: s.replace("threshold = 20", "threshold = true"), "threshold: expected integer"),
+    ],
+)
 def test_invalid_parameter_default(tmp_path, change, message):
     rule = parse_rule(write(tmp_path, change(VALID)))
+
     with pytest.raises(RuleError) as err:
         C._rule_fields(rule)
+
     assert message in str(err.value) and "web_scan_404.toml" in str(err.value)
 
 
-# ------------------------------------------------------------------ user rule directory
 NOSQL = """id = "web_nosql_injection"
 title = "Web NoSQL injection"
 status = "experimental"
@@ -111,10 +130,15 @@ def test_user_rule_is_added(rules_d):
     report = analyze_sync(NOSQL_LOG, "access.log")
     (finding,) = [f for inc in report["incidents"] for f in inc["findings"]]
     assert finding["rule"] == "web_nosql_injection" and finding["tier"] == g.CONFIRMED
-    off = analyze_sync(NOSQL_LOG, "access.log", {"rules": {"web_nosql_injection": {"enabled": False}}})
+    off = analyze_sync(
+        NOSQL_LOG, "access.log", {"rules": {"web_nosql_injection": {"enabled": False}}}
+    )
     assert off["incidents"] == []
     C.use_rules()
-    assert "web_nosql_injection" not in C.RULES and analyze_sync(NOSQL_LOG, "access.log")["incidents"] == []
+    assert (
+        "web_nosql_injection" not in C.RULES
+        and analyze_sync(NOSQL_LOG, "access.log")["incidents"] == []
+    )
 
 
 def test_user_rule_overrides_builtin_rule(rules_d):
@@ -124,14 +148,19 @@ def test_user_rule_overrides_builtin_rule(rules_d):
     assert C.defaults()["rules"]["web_scan_404"]["threshold"] == 3
 
 
-@pytest.mark.parametrize("text, message", [
-    (VALID.replace('level = "medium"', 'level = "urgent"'), "level must be one of"),
-    (VALID.replace("threshold = 20", "threshold = 1"), "threshold: must be >= 2"),
-])
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        (VALID.replace('level = "medium"', 'level = "urgent"'), "level must be one of"),
+        (VALID.replace("threshold = 20", "threshold = 1"), "threshold: must be >= 2"),
+    ],
+)
 def test_invalid_user_rule_names_the_file(rules_d, capsys, text, message):
     (rules_d / "web_scan_404.toml").write_text(text)
+
     with pytest.raises(RuleError) as err:
         C.use_rules(rules_d)
+
     assert message in str(err.value) and str(rules_d / "web_scan_404.toml") in str(err.value)
     assert C.RULES == RULES
     assert cli(["--config", str(rules_d.parent / "c.json"), "config", "show"]) == 2
@@ -141,17 +170,30 @@ def test_invalid_user_rule_names_the_file(rules_d, capsys, text, message):
 def test_cli_reads_rules_d_next_to_the_config(rules_d, capsys):
     (rules_d / "web_nosql_injection.toml").write_text(NOSQL)
     cfg = rules_d.parent / "c.json"
-    assert cli(["--config", str(cfg), "config", "set", "rules.web_nosql_injection.blocked_statuses=[403, 406]"]) == 0
-    assert json.loads(cfg.read_text()) == {"rules": {"web_nosql_injection": {"blocked_statuses": [403, 406]}}}
+    assert (
+        cli(
+            [
+                "--config",
+                str(cfg),
+                "config",
+                "set",
+                "rules.web_nosql_injection.blocked_statuses=[403, 406]",
+            ]
+        )
+        == 0
+    )
+    assert json.loads(cfg.read_text()) == {
+        "rules": {"web_nosql_injection": {"blocked_statuses": [403, 406]}}
+    }
     log = rules_d.parent / "access.log"
     log.write_text(NOSQL_LOG)
     assert cli(["--config", str(cfg), "analyze", str(log), "--fail-on-incident"]) == 1
-    assert "web_nosql_injection: 1 request from 192.0.2.9 carrying NoSQL Injection payloads" in capsys.readouterr().out
+    assert (
+        "web_nosql_injection: 1 request from 192.0.2.9 carrying NoSQL Injection payloads"
+        in capsys.readouterr().out
+    )
 
 
-# ------------------------------------------------------------------ one fixture directory per rule
-# The fixture format is described in mazlog/ruletest.py. Regenerate the expected findings with
-# MAZLOG_UPDATE_GOLDEN=1 after reviewing the change.
 FIXTURES = Path(__file__).parent / "rules"
 CASES = sorted(p.relative_to(FIXTURES).with_suffix("").as_posix() for p in FIXTURES.glob("*/*.log"))
 
@@ -164,10 +206,13 @@ def test_rule_fixture(case):
     report = analyze_sync(log.read_bytes(), log.name, expected["config"])
     assert report["summary"]["rejected"] == 0
     got = ruletest.expected(report, rule.id)
+
     if os.environ.get("MAZLOG_UPDATE_GOLDEN"):
         expected["findings"] = got
         expected_path.write_text(json.dumps(expected, indent=1) + "\n")
+
     assert got == expected["findings"]
+
     for f in got:
         assert set(f["mitre"]) <= set(rule.techniques)
         assert g.SEVERITY_ORDER.index(f["severity"]) <= g.SEVERITY_ORDER.index(rule.level.upper())
@@ -175,7 +220,9 @@ def test_rule_fixture(case):
 
 @pytest.mark.parametrize("rule_id", sorted(RULES))
 def test_every_rule_has_a_positive_and_a_negative_fixture(rule_id):
-    counts = [len(json.loads(p.read_text())["findings"]) for p in (FIXTURES / rule_id).glob("*.json")]
+    counts = [
+        len(json.loads(p.read_text())["findings"]) for p in (FIXTURES / rule_id).glob("*.json")
+    ]
     assert any(counts), f"no fixture in tests/rules/{rule_id}/ makes the rule fire"
     assert 0 in counts, f"no fixture in tests/rules/{rule_id}/ shows the rule staying silent"
 

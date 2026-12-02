@@ -1,9 +1,9 @@
-"""6. Relator: correlates the verified findings into incidents and builds the report (see correlation.py)."""
+"""6. Relator: correlates the verified findings into incidents and builds the report."""
 
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from ..bus import INFORM, Message
 from ..correlation import correlate, summary
@@ -17,11 +17,12 @@ class Relator(Agent):
         c = msg.content
         if c["type"] != "verified":
             return
+
         findings, audit = c["findings"], c["audit"]
         await self.set_state("working", f"correlating {len(findings)} findings")
         incidents, other = await asyncio.to_thread(correlate, findings, self.cfg)
         report = {
-            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "summary": summary(audit, incidents, other),
             "incidents": incidents,
             "other_activity": other,

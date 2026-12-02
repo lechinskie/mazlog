@@ -23,8 +23,10 @@ class AnomalyDetector(Agent):
             self.rules = RuleSet(self.name, self.cfg, config.RULES, c["profile"])
         elif c["type"] == "events":
             events = c["events"]
+
             if c["untimed"]:
                 events = [e for e in events if e.epoch is not None]
+
             self.seen += len(events)
             await self.set_state("working", f"{self.seen} events in windows")
             self.rules.feed(events)
@@ -32,5 +34,10 @@ class AnomalyDetector(Agent):
             findings = self.rules.finish()
             if findings:
                 await self.send(VERIFIER, INFORM, {"type": "findings", "findings": findings})
-            await self.send(VERIFIER, INFORM, {"type": "detector_done", "agent": self.name, "count": len(findings)})
+
+            await self.send(
+                VERIFIER,
+                INFORM,
+                {"type": "detector_done", "agent": self.name, "count": len(findings)},
+            )
             await self.stage_done(findings=len(findings))

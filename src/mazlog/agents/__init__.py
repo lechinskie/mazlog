@@ -6,5 +6,16 @@ from .relator import Relator
 from .signatures import SignatureDetector
 from .verifier import Verifier
 
-__all__ = ["AGENT_ORDER", "Agent", "AnomalyDetector", "Coordinator", "InputError", "Normalizer",
-           "Relator", "SignatureDetector", "Verifier", "accepted_name", "validate_input"]
+__all__ = [
+    "AGENT_ORDER",
+    "Agent",
+    "AnomalyDetector",
+    "Coordinator",
+    "InputError",
+    "Normalizer",
+    "Relator",
+    "SignatureDetector",
+    "Verifier",
+    "accepted_name",
+    "validate_input",
+]

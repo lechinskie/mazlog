@@ -1,14 +1,7 @@
 """FIPA-ACL messages and an asyncio message bus.
 
-A Message carries the FIPA ACL message parameters mazlog uses (FIPA SC00061G): performative, sender,
-receiver, content, language, ontology, protocol, conversation-id, reply-with and in-reply-to. Names with a
-hyphen are written with an underscore. One analysis is one conversation.
-
-Performatives used: REQUEST, INFORM, FAILURE. The Coordinator's REQUESTs to the Normalizer (the blocks of
-each round, then "end") follow the FIPA Request interaction protocol: each carries reply_with; the
-Normalizer's INFORM that closes a round names its "end" request in in_reply_to, and a FAILURE names the
-request that failed. The other messages are plain INFORMs outside a protocol.
-Every message is observable, so a UI can draw the conversation live.
+One analysis is one conversation. The Coordinator's REQUESTs to the Normalizer follow the FIPA
+Request protocol (reply_with / in_reply_to); the other messages are plain INFORMs.
 """
 
 from __future__ import annotations
@@ -16,8 +9,9 @@ from __future__ import annotations
 import asyncio
 import itertools
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 REQUEST = "REQUEST"
 INFORM = "INFORM"
@@ -67,13 +61,21 @@ def _summarize(v: Any, depth: int = 0) -> Any:
     if isinstance(v, dict):
         if depth >= 2:
             return f"{{{len(v)} keys}}"
+
         return {k: _summarize(x, depth + 1) for k, x in v.items()}
+
     if isinstance(v, list):
-        return f"[{len(v)} items]" if len(v) > 3 or depth >= 1 else [_summarize(x, depth + 1) for x in v]
+        return (
+            f"[{len(v)} items]"
+            if len(v) > 3 or depth >= 1
+            else [_summarize(x, depth + 1) for x in v]
+        )
+
     if isinstance(v, str):
         return v[:157] + "..." if len(v) > 160 else v
     if v is None or isinstance(v, (bool, int, float)):
         return v
+
     return f"[{len(v)} items]" if hasattr(v, "__len__") else type(v).__name__
 
 
@@ -81,11 +83,7 @@ Observer = Callable[[dict[str, Any]], Awaitable[None] | None]
 
 
 class Bus:
-    """Point-to-point mailboxes, one asyncio.Queue per agent.
-
-    A mailbox may be bounded: sending to a full one waits, so an agent that produces faster than the next
-    one consumes is slowed down instead of filling memory.
-    """
+    """Point-to-point mailboxes, one asyncio.Queue per agent. Sending to a full mailbox waits."""
 
     def __init__(self, conversation_id: str, observer: Observer | None = None, delay_ms: int = 0):
         self.conversation_id = conversation_id
@@ -102,23 +100,43 @@ class Bus:
     async def emit(self, event: dict[str, Any]) -> None:
         if self.observer is None:
             return
+
         r = self.observer(event)
         if asyncio.iscoroutine(r):
             await r
 
-    async def send(self, sender: str, receiver: str, performative: str, content: dict[str, Any], *,
-                   protocol: str | None = None, reply_with: str | None = None,
-                   in_reply_to: str | None = None) -> Message:
+    async def send(
+        self,
+        sender: str,
+        receiver: str,
+        performative: str,
+        content: dict[str, Any],
+        *,
+        protocol: str | None = None,
+        reply_with: str | None = None,
+        in_reply_to: str | None = None,
+    ) -> Message:
         if performative not in PERFORMATIVES:
             raise ValueError(f"unknown performative {performative}")
         if receiver not in self.mailboxes:
             raise KeyError(f"unknown agent {receiver}")
-        msg = Message(sender, receiver, performative, content, self.conversation_id,
-                      protocol, reply_with, in_reply_to)
+
+        msg = Message(
+            sender,
+            receiver,
+            performative,
+            content,
+            self.conversation_id,
+            protocol,
+            reply_with,
+            in_reply_to,
+        )
         brief = msg.brief()
         self.trace.append(brief)
         await self.emit({"type": "message", "message": brief})
+
         if self.delay:
             await asyncio.sleep(self.delay)
+
         await self.mailboxes[receiver].put(msg)
         return msg
