@@ -1,0 +1,18 @@
+id = "web_behaviour_outlier"
+title = "Source behaviour outlier"
+status = "experimental"
+description = "A source whose requests in a time window differ from the rest of the log: how many, to how many paths, how concentrated on one path, the share of POST, of 4xx and 5xx answers and of query strings, the response size and the user agents. Scored by an Isolation Forest trained on the log itself. Consecutive windows are one finding."
+level = "medium"
+references = ["Liu, Ting and Zhou, Isolation Forest, IEEE ICDM 2008, doi:10.1109/ICDM.2008.17"]
+logsource = "web"
+falsepositives = ["Crawlers, monitoring, downloads and users of a rarely visited part of the site"]
+
+[detection]
+detector = "isolation_forest"
+window_s = 300
+score_threshold = 0.7
+min_samples = 256
+min_events = 10
+# the values Liu et al. use in their experiments
+trees = 100
+sample_size = 256

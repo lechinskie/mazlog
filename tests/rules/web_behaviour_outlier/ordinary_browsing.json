@@ -1,0 +1,10 @@
+{
+ "config": {
+  "rules": {
+   "web_behaviour_outlier": {
+    "min_samples": 30
+   }
+  }
+ },
+ "findings": []
+}

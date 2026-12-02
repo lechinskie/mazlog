@@ -92,6 +92,12 @@ def _source_zscore(ev: Event, p: dict) -> str | None:
     return "the rule compares the number of events per source IP across the log" if ev.source_ip else None
 
 
+def _isolation_forest(ev: Event, p: dict) -> str | None:
+    if not ev.source_ip:
+        return None
+    return f"the rule compares what each source requests per {p['window_s']}s window across the log"
+
+
 # Detectors that need several events, with the function that says what a single event is to them.
 NEEDS_MORE_EVENTS: dict[str, Callable[[Event, dict], str | None]] = {
     "ssh_failure_burst": _ssh_failure_burst,
@@ -103,6 +109,7 @@ NEEDS_MORE_EVENTS: dict[str, Callable[[Event, dict], str | None]] = {
     "response_size_outlier": _response_size_outlier,
     "rate_zscore": _rate_zscore,
     "source_zscore": _source_zscore,
+    "isolation_forest": _isolation_forest,
 }
 
 _FIELDS = (("event_type", "event"), ("timestamp", "time"), ("severity", "severity"), ("source_ip", "source_ip"),

@@ -33,8 +33,9 @@ AGENT_INFO = {
                    "user, message, line.", "papers": "Le et al. 2026, Header/Body/Tail Formatters; Hmimou et al. 2025, ELK stage"},
     "signatures": {"title": "3. Signature Detector", "role": "Known attack and error patterns, mapped to MITRE ATT&CK.",
                    "papers": "Hmimou et al. 2025, Suricata/RegEx stage; Le et al. 2026, Forensic Security Analysis"},
-    "anomaly": {"title": "4. Anomaly Detector", "role": "z-score over time windows and sources.",
-                "papers": "Hmimou et al. 2025, Fig. 4"},
+    "anomaly": {"title": "4. Anomaly Detector", "role": "z-score over time windows and sources; an Isolation Forest, "
+                "trained on each log, over the behaviour of its sources.",
+                "papers": "Hmimou et al. 2025, Fig. 4; Liu et al. 2008, Isolation Forest"},
     "verifier": {"title": "5. Verifier", "role": "Verbatim evidence, confidence caps, domain isolation, severity alignment.",
                  "papers": "Le et al. 2026, Hallucination Guard"},
     "relator": {"title": "6. Relator", "role": "Correlates findings by entity and time into incidents, decides which are detected, builds the report.",

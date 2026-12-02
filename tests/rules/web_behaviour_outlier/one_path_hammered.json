@@ -1,0 +1,36 @@
+{
+ "config": {
+  "rules": {
+   "web_behaviour_outlier": {
+    "min_samples": 30
+   }
+  }
+ },
+ "findings": [
+  {
+   "category": "Anomalous Behaviour",
+   "tier": "SUSPICIOUS",
+   "severity": "MEDIUM",
+   "confidence": 84,
+   "mitre": [],
+   "entities": {
+    "ips": [
+     "203.0.113.80"
+    ],
+    "users": []
+   },
+   "evidence_lines": [
+    170,
+    171,
+    173,
+    175,
+    179,
+    184,
+    185,
+    186,
+    189,
+    191
+   ]
+  }
+ ]
+}

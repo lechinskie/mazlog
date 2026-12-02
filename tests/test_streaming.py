@@ -212,7 +212,9 @@ def shuffled_web_log(n: int = 1500) -> str:
 LOOSE = {"coordinator": {"chunk_size": 40, "max_chunks": 1000},
          "rules": {"web_scan_404": {"threshold": 5}, "web_error_burst": {"threshold": 3},
                    "any_rate_spike": {"z_threshold": 1.5, "min_events": 2, "window_s": 30},
-                   "any_source_outlier": {"z_threshold": 1.5, "min_events": 2}}}
+                   "any_source_outlier": {"z_threshold": 1.5, "min_events": 2},
+                   "web_behaviour_outlier": {"window_s": 60, "score_threshold": 0.6, "min_samples": 20,
+                                             "min_events": 2}}}
 
 
 def detection(report: dict) -> dict:
@@ -229,6 +231,8 @@ def test_every_mode_gives_the_same_results(samples, tmp_path, monkeypatch, name)
     cfg = {**LOOSE, "normalizer": {"default_year": 2026}}
     parsed_once = detection(analyze_sync(path.read_bytes(), path.name, cfg))
     assert parsed_once["incidents"]
+    if name == "shuffled":  # the model is trained on the profile, which the blocks build in parts
+        assert any(a["rule"] == "web_behaviour_outlier" for a in parsed_once["audit"])
     assert detection(analyze_sync(path, cfg=cfg)) == parsed_once
     monkeypatch.setattr(normalizer, "SMALL_LOG_LINES", 0)  # treat the log as a large one
     for workers in (1, 2):

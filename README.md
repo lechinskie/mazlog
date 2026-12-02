@@ -14,6 +14,8 @@ It supports these log types:
 | JSON lines | one JSON object per line | the same as application logs |
 
 Every log type is also checked for event rate spikes and for sources with far more events than the others.
+Web logs are also checked for sources that behave unlike the rest of the log, by a model trained on the log
+itself (see [Behaviour outliers](#behaviour-outliers)).
 
 mazlog needs Python 3.11 or later and no other package.
 
@@ -278,6 +280,7 @@ The settings you will most likely tune:
 | `rules.syslog_unknown_ip_login.allowlist` | empty (rule inactive) | networks that count as known |
 | `rules.web_sensitive_file.patterns` | `.env`, `.git/`, `*.sql`, ... | paths that must never be served |
 | `rules.any_rate_spike.z_threshold` / `rules.any_source_outlier.z_threshold` | 3.0 | how unusual a window or a source must be |
+| `rules.web_behaviour_outlier.score_threshold` / `.window_s` / `.min_events` | 0.7 / 300 / 10 | how unusual the requests of a source in a time window must be, the length of the window and the requests a source needs in it |
 | `relator.correlation_window_s` | 600 | findings closer than this, sharing an IP or user, belong together |
 | `relator.session_timeout_s` / `relator.web_accounts` | 125 / `www-data`, `apache`, ... | with `--correlate`: how long after a web shell request the activity of a web server account still belongs to it, and which accounts those are |
 | `normalizer.timezone` | UTC | the zone of log times written without a UTC offset |
@@ -303,7 +306,7 @@ A rule is one TOML file, `src/mazlog/rules/<logsource>/<id>.toml`, where the log
 | Log source | Rules |
 |---|---|
 | syslog | `syslog_ssh_brute_force`, `syslog_service_brute_force`, `syslog_sudo_after_failures`, `syslog_service_account_escalation`, `syslog_account_created`, `syslog_privileged_group_add`, `syslog_password_change`, `syslog_off_hours_login`, `syslog_unknown_ip_login`, `syslog_process_crash` |
-| web | `web_scan_404`, `web_scanner_user_agent`, `web_sql_injection`, `web_xss`, `web_path_traversal`, `web_command_injection`, `web_file_inclusion`, `web_code_injection`, `web_template_injection`, `web_jndi_injection`, `web_sensitive_file`, `web_shell`, `web_shell_known_name`, `web_large_response`, `web_login_brute_force`, `web_error_burst`, `web_server_error` |
+| web | `web_scan_404`, `web_scanner_user_agent`, `web_sql_injection`, `web_xss`, `web_path_traversal`, `web_command_injection`, `web_file_inclusion`, `web_code_injection`, `web_template_injection`, `web_jndi_injection`, `web_sensitive_file`, `web_shell`, `web_shell_known_name`, `web_large_response`, `web_login_brute_force`, `web_error_burst`, `web_server_error`, `web_behaviour_outlier` |
 | app | `app_exception` |
 | any | `any_rate_spike`, `any_source_outlier` |
 
@@ -343,6 +346,32 @@ mazlog config list web_scan_404                    # the rule's settings
 mazlog config set rules.web_scan_404.threshold=40  # saved to mazlog.config.json
 mazlog analyze access.log --set rules.web_scan_404.threshold=40     # this run only
 ```
+
+### Behaviour outliers
+
+`web_behaviour_outlier` is the one rule that learns. It trains an Isolation Forest (Liu, Ting and Zhou,
+"Isolation Forest", IEEE ICDM 2008) on the log being analyzed and needs no labeled data.
+
+- A sample is one source IP in one time window of 300 seconds with at least 10 requests. It is described by
+  nine numbers: the requests, the distinct paths, the share of the most requested path, the shares of POST,
+  of 4xx and of 5xx answers and of requests with a query string, the response size and the user agents.
+- The forest separates the samples with random splits. A sample that few splits separate from the others
+  differs from the rest of the log and gets a score close to 1; around 0.5 or below is ordinary.
+- A score of 0.7 or more is a finding. It names the three numbers furthest from the median of the log, for
+  example `100% of the requests for one path (median 17%), 2 distinct paths (median 16)`.
+- A log with fewer than 256 samples is not scored: with few samples every window looks unusual.
+- The trees are random, with a fixed seed, so a log always gives the same findings.
+
+What it does not do:
+
+- It says that a source is unusual, not that it is hostile. Its findings are SUSPICIOUS and MEDIUM, so
+  they never make an incident on their own. They add a step to an incident that other rules raised, or
+  they are other activity.
+- On the two AIT V1.1 web logs it finds the Hydra password guessing that no other rule reports in one of
+  them, and also reports 8 windows of ordinary use (a busy user, the internal requests of Apache). The
+  threshold was chosen on these logs.
+- On a log of 148,000 lines it adds about a second and 90 MB. The memory grows with the number of
+  sources, windows and distinct paths.
 
 ### Your own rules
 
@@ -416,16 +445,16 @@ ontology (`mazlog-log-analysis`), protocol, conversation id, reply-with and in-r
 conversation; the Coordinator's requests to the Normalizer follow the `fipa-request` protocol.
 
 The Coordinator sends the log to the Normalizer in blocks, twice. In the first round the Normalizer builds a
-profile of the whole log (events per time window and per source, response sizes) and sends it to the
-detectors. In the second round it sends the events, and each rule reads them once, keeping counters, time
-windows and its first evidence lines instead of the events.
+profile of the whole log (events per time window and per source, response sizes, what each source requested
+per time window) and sends it to the detectors. In the second round it sends the events, and each rule reads
+them once, keeping counters, time windows and its first evidence lines instead of the events.
 
 | Agent | Role | Corresponds to |
 |---|---|---|
 | 1. Coordinator | validates input, detects the log type, reads the file block by block and sends each block | Hmimou Task Dispatcher, Le Log Segmenter |
 | 2. Normalizer | parses lines into events (time in UTC, severity, IP, user, line number), profiles the log | Le Header/Body/Tail Formatters |
 | 3. Signature Detector | runs the rules: known attacks and errors, mapped to MITRE ATT&CK | Hmimou Suricata/RegEx stage, Le Forensic Security Analysis |
-| 4. Anomaly Detector | runs the statistical rules: z-scores over time windows and sources | Hmimou Fig. 4 |
+| 4. Anomaly Detector | runs the statistical rules: z-scores over time windows and sources, and an Isolation Forest trained on each log over the behaviour of its sources | Hmimou Fig. 4, Liu et al. 2008 |
 | 5. Verifier | checks evidence word for word, caps confidence, enforces domain isolation, aligns severity | Le Hallucination Guard |
 | 6. Relator | groups related findings by entity and time, decides which groups are incidents, builds the report | Hmimou Contextual Recommendation, Le Aggregator + Reporting |
 
