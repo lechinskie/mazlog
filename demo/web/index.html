@@ -64,7 +64,6 @@ summary:focus-visible, tr:focus-visible, .tab:focus-visible {
 }
 input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 input[type=checkbox] { accent-color: var(--ink); width: 15px; height: 15px; margin: 0; }
-#fileName { font-family: var(--mono); font-size: 0.85rem; }
 .status { min-height: 1.5em; font-size: 0.92rem; }
 .status.error { color: var(--accent); }
 .bar { height: 3px; background: var(--faint); margin: 6px 0 2px; max-width: 420px; }
@@ -200,6 +199,41 @@ details summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; }
 .cfgtable .dflt { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
 .switch { display: inline-flex; gap: 6px; align-items: center; font-size: 0.88rem; font-weight: normal; }
 @media (max-width: 640px) { .cfgtable td:first-child { width: auto; } .cfgtable tr { display: grid; } }
+
+/* input, commands, output formats */
+.warnbox { border-left: 2px solid var(--warn); background: #fff; padding: 6px 12px; margin: 8px 0; font-size: 0.92rem; color: var(--warn); }
+input.when { width: 190px; font-family: var(--mono); font-size: 0.8rem; }
+.cmd { display: flex; gap: 10px; align-items: flex-start; background: #fff; border: 1px solid var(--rule); border-left: 2px solid var(--ink); padding: 6px 10px; margin: 6px 0 10px; }
+.cmd pre { flex: 1; }
+.cmd pre::before { content: "$ "; color: var(--muted); }
+.cmd button, button.smallbtn { font-size: 0.8rem; padding: 1px 8px; border-color: var(--rule); }
+.subtabs { display: flex; flex-wrap: wrap; margin: 0 0 10px; }
+.subtabs button { border-radius: 0; margin-right: -1px; }
+.subtabs button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+pre.out { padding: 8px 12px; max-height: 460px; overflow: auto; white-space: pre; word-break: normal; }
+.attack { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr); gap: 24px; align-items: start; }
+@media (max-width: 820px) { .attack { grid-template-columns: minmax(0, 1fr); } }
+.attack h3 { font-size: 0.85rem; margin: 0 0 6px; }
+td button.link { white-space: nowrap; }
+td a, .ruledetail a, #fmtHelp a { color: var(--accent); }
+.inc li .t { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
+
+/* explain, rules */
+#exIn { min-height: 6em; }
+.ex { background: #fff; border-top: 1.5px solid var(--ink); border-bottom: 1px solid var(--rule); padding: 8px 12px; margin-bottom: 14px; font-size: 0.88rem; }
+.ex .raw { font: 12px/1.45 var(--mono); word-break: break-all; margin-bottom: 8px; }
+.ex dl { display: grid; grid-template-columns: max-content 1fr; gap: 1px 12px; margin: 0 0 8px; }
+.ex dt { color: var(--muted); font-family: var(--mono); font-size: 0.78rem; }
+.ex dd { margin: 0; font-family: var(--mono); font-size: 0.78rem; word-break: break-all; }
+.ex ul { margin: 0; padding-left: 18px; }
+.ex li { margin-bottom: 2px; }
+.ex .match { color: var(--accent); font-weight: bold; }
+.ex .more { font-style: italic; color: var(--warn); }
+#rulesWrap { max-height: 420px; }
+.ruledetail h3 { font-size: 1.05rem; margin: 0 0 4px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.ruledetail h3 .mono { font-weight: normal; color: var(--muted); }
+.ruledetail ul { margin: 0 0 10px; padding-left: 20px; font-size: 0.88rem; }
+.ruledetail .caption { margin-top: 14px; }
 footer { margin-top: 56px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 0.82rem; color: var(--muted); }
 </style>
 </head>
@@ -211,12 +245,15 @@ footer { margin-top: 56px; padding-top: 10px; border-top: 1px solid var(--rule);
 </header>
 
 <p>Six agents analyse a log together. They share no memory and talk only by sending FIPA-ACL messages
-to one another. Choose a log file and watch each message as it is sent, what each agent is doing, and
-how the findings become incidents.</p>
+to one another. Choose a log, or the logs of one server, and watch each message as it is sent, what each
+agent is doing, and how the findings become incidents. The other tabs show the result in every format
+<code>mazlog</code> writes, how it reads a single line, and the rules behind the findings.</p>
 
 <nav class="tabs" role="tablist">
   <button class="tab" role="tab" data-view="run" aria-controls="view-run">Analysis</button>
   <button class="tab" role="tab" data-view="results" aria-controls="view-results">Results<span class="count" id="resCount" hidden></span></button>
+  <button class="tab" role="tab" data-view="explain" aria-controls="view-explain">Explain a line</button>
+  <button class="tab" role="tab" data-view="rules" aria-controls="view-rules">Rules</button>
   <button class="tab" role="tab" data-view="config" aria-controls="view-config">Configuration<span class="count plain" id="cfgCount" hidden></span></button>
 </nav>
 
@@ -225,12 +262,26 @@ how the findings become incidents.</p>
 <h2><span class="num">1</span>Input</h2>
 <div class="controls">
   <div class="field">
-    <input type="file" id="file">
-    <label for="file" class="filebtn" tabindex="0">Choose log file…</label>
-    <span id="fileName" class="muted">no file chosen</span>
+    <input type="file" id="file" multiple>
+    <label for="file" class="filebtn" tabindex="0">Choose log files…</label>
   </div>
+  <label class="field" id="sampleWrap" hidden>or a sample
+    <select id="sample"><option value="">none</option></select></label>
+</div>
+<p class="small" id="fileName"><span class="muted">No file chosen.</span></p>
+<p class="small muted">One log is analysed on its own. Several logs are analysed as the logs of one server and
+reported together, as <code>mazlog analyze access.log --correlate auth.log</code> does: an incident then holds what
+every log shows of it.</p>
+<div class="controls">
+  <label class="field">From <input type="text" class="when" id="tFrom" placeholder="2026-11-17T14:00" spellcheck="false"></label>
+  <label class="field">To <input type="text" class="when" id="tTo" placeholder="2026-11-17T15:00" spellcheck="false"></label>
+  <label class="field">Report
+    <select id="minLevel"><option value="">every finding</option><option value="MEDIUM">medium and above</option><option value="HIGH">high and above</option><option value="CRITICAL">critical only</option></select></label>
   <label class="field small"><input type="checkbox" id="inject"> add three fake findings, to see the Verifier catch them</label>
 </div>
+<p class="small muted">From and To restrict the analysis to the events inside a time window (<code>--from</code>,
+<code>--to</code>); a time without a UTC offset is a time of <code>normalizer.timezone</code>. Report leaves the findings
+below a severity out of the results (<code>--min-level</code>).</p>
 <div class="controls">
   <label class="field">Pace
     <select id="pace">
@@ -248,6 +299,7 @@ how the findings become incidents.</p>
 </div>
 <div class="bar" id="upbar" hidden><div></div></div>
 <div class="status" id="status" role="status" aria-live="polite"></div>
+<div id="runWarns"></div>
 
 <h2><span class="num">2</span>Agents</h2>
 <figure>
@@ -299,9 +351,11 @@ how the findings become incidents.</p>
 <div id="resBody" hidden>
   <h2><span class="num">1</span>Summary</h2>
   <p class="summary" id="sumText"></p>
+  <div id="resWarns"></div>
   <div class="numbers" id="numbers"></div>
   <p class="small muted">Related findings are an incident when their severity is HIGH or CRITICAL and the Verifier rejected
-    none of them; the rest is other activity. <button id="dl">Download JSON report</button></p>
+    none of them; the rest is other activity. The report can be saved in every format under
+    <button class="link" data-jumpto="outputs">Output formats</button>.</p>
 
   <h2><span class="num">2</span>Timeline</h2>
   <figure>
@@ -329,7 +383,8 @@ how the findings become incidents.</p>
       <select id="incSev"><option value="">any</option><option value="CRITICAL">critical</option><option value="HIGH">high and above</option><option value="MEDIUM">medium and above</option></select></label>
     <input type="search" id="incQ" placeholder="IP, account, rule or technique" aria-label="Search incidents" style="width:240px">
   </div>
-  <p class="caption"><b>Table 2.</b> Incidents, then the other activity when included. Select a row to see its findings and their evidence lines.</p>
+  <p class="caption"><b>Table 2.</b> Incidents, then the other activity when included. Select a row to see its findings
+  in the order they happened, each with the stage of the attack, its rule and its evidence lines.</p>
   <div class="tablewrap">
     <table>
       <thead><tr><th>Incident</th><th>Severity</th><th>Status</th><th>Start</th><th class="num">Duration</th><th>IPs and accounts</th><th>Rules</th><th class="num">Findings</th></tr></thead>
@@ -338,8 +393,23 @@ how the findings become incidents.</p>
   </div>
   <p class="small muted" id="incNote"></p>
 
-  <h2><span class="num">5</span>Verifier</h2>
-  <p class="caption"><b>Table 3.</b> The Verifier's checks on every finding before it reaches the report. A finding
+  <h2><span class="num">5</span>ATT&amp;CK</h2>
+  <div class="attack">
+    <div><h3>Findings by tactic</h3><div id="chTactic"></div></div>
+    <div>
+      <p class="caption"><b>Table 3.</b> The MITRE ATT&amp;CK techniques of the findings. Severity is the highest of the
+      technique's findings, which is its score in the Navigator layer.</p>
+      <div class="tablewrap" style="max-height:360px">
+        <table>
+          <thead><tr><th>Technique</th><th>Name</th><th>Severity</th><th class="num">Findings</th><th>Rules</th><th>In</th></tr></thead>
+          <tbody id="attackBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <h2><span class="num">6</span>Verifier</h2>
+  <p class="caption"><b>Table 4.</b> The Verifier's checks on every finding before it reaches the report. A finding
   whose evidence is not in the log is rejected; an overconfident or over-severe one is corrected.
   <label class="field" style="display:inline-flex;margin-left:6px"><input type="checkbox" id="auditChanged" checked> only corrected or rejected</label></p>
   <div class="tablewrap" style="max-height:420px">
@@ -349,7 +419,60 @@ how the findings become incidents.</p>
     </table>
   </div>
   <p class="small muted" id="auditNote"></p>
+
+  <h2 id="outputs"><span class="num">7</span>Output formats</h2>
+  <p>The same result in each format <code>mazlog</code> writes, with the command that produces it.</p>
+  <div class="subtabs" id="fmtTabs"></div>
+  <p id="fmtHelp"></p>
+  <div id="fmtCmd"></div>
+  <p class="caption"><span id="fmtCaption"></span>
+    <label class="field" id="fmtAllWrap" style="display:inline-flex;margin-left:6px"><input type="checkbox" id="fmtAll"> also list the other activity (<code>--all</code>)</label></p>
+  <div class="tablewrap"><pre class="out" id="fmtOut"></pre></div>
+  <p class="small muted" style="margin-top:8px"><button id="fmtDl">Download</button> <button id="fmtCopy">Copy</button> <span id="fmtNote"></span></p>
 </div>
+</section>
+
+<!-- ============ EXPLAIN ============ -->
+<section id="view-explain" role="tabpanel" hidden>
+<h2><span class="num">1</span>Lines</h2>
+<p>How <code>mazlog</code> reads single log lines: the log type, the fields parsed from the line, and what each rule of
+that log type does with it. The same as <code>mazlog explain</code>, with the settings in use.</p>
+<textarea id="exIn" rows="5" spellcheck="false" placeholder="One log line per line" aria-label="Log lines"></textarea>
+<div class="controls" style="margin-top:8px">
+  <button class="primary" id="exRun">Explain</button>
+  <label class="field">Example
+    <select id="exSample"><option value="">choose…</option></select></label>
+</div>
+<div class="status" id="exStatus" role="status" aria-live="polite"></div>
+<h2><span class="num">2</span>Explanation</h2>
+<div id="exOut"><p class="empty">Nothing explained yet.</p></div>
+<p class="small muted"><b>match</b>: a rule that decides on one event matched the line. <i>needs more events</i>: the rule
+counts this line, but needs a threshold, a sequence or statistics over more events; analyse the log to see it fire.</p>
+</section>
+
+<!-- ============ RULES ============ -->
+<section id="view-rules" role="tabpanel" hidden>
+<h2><span class="num">1</span>Rules</h2>
+<p>Every detection is a rule: one TOML file with a stable id, which each finding names. The same list as
+<code>mazlog rules list</code>. A rule has fixtures, logs with the findings it must produce on them.</p>
+<div class="filters">
+  <input type="search" id="ruleQ" placeholder="Id, title, tactic or technique" aria-label="Filter rules" style="width:240px">
+  <label class="field">Log source
+    <select id="ruleSrc"><option value="">any</option><option>syslog</option><option>web</option><option>app</option><option value="any">every log type</option></select></label>
+  <label class="field">Level
+    <select id="ruleMin"><option value="">any</option><option value="medium">medium and above</option><option value="high">high and above</option><option value="critical">critical</option></select></label>
+  <button id="ruleTestAll">Run every fixture</button>
+</div>
+<p class="caption"><b>Table 1.</b> The rules. Select a row to see the rule file, its settings and its fixtures.</p>
+<div class="tablewrap" id="rulesWrap">
+  <table>
+    <thead><tr><th>Id</th><th>Title</th><th>Level</th><th>Enabled</th><th>Log source</th><th>ATT&amp;CK</th><th>Fixtures</th></tr></thead>
+    <tbody id="rulesBody"></tbody>
+  </table>
+</div>
+<p class="small muted" id="rulesNote"></p>
+<h2><span class="num">2</span>Selected rule</h2>
+<div class="ruledetail" id="ruleDetail"><p class="empty">Select a row of Table 1.</p></div>
 </section>
 
 <!-- ============ CONFIGURATION ============ -->
@@ -399,6 +522,10 @@ const EDGES = {
   "verifier>coordinator": ["M705,196 V284 H90 V198", 699, 279, "end", 1],
   "relator>coordinator": ["M910,196 V284 H90 V198", 904, 279, "end", 1],
 };
+const TACTIC_ORDER = ["Reconnaissance", "Resource Development", "Initial Access", "Execution", "Persistence",
+  "Privilege Escalation", "Defense Evasion", "Credential Access", "Discovery", "Lateral Movement", "Collection",
+  "Command and Control", "Exfiltration", "Impact"];
+const VIEWS = ["run", "results", "explain", "rules", "config"];
 const MAX_ROWS = 1500;
 const SLOW_MS = 400;
 
@@ -415,18 +542,40 @@ const dur = (s) => s < 1 ? "0 s" : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `$
 const getPath = (o, p) => p.split(".").reduce((a, k) => (a == null ? undefined : a[k]), o);
 const setPath = (o, p, v) => { const ks = p.split("."); let a = o; for (const k of ks.slice(0, -1)) a = a[k] ??= {}; a[ks.at(-1)] = v; };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-let META = {agent_info: {}, schema: [], rules: []};
+let META = {agent_info: {}, schema: [], rules: [], samples: [], max_logs: 6};
+const cmdHTML = (text) => `<div class="cmd"><pre>${esc(text)}</pre><button data-copy>Copy</button></div>`;
+function copyText(text, button) {
+  navigator.clipboard?.writeText(text).then(() => { const t = button.textContent; button.textContent = "Copied"; setTimeout(() => button.textContent = t, 1200); }, () => {});
+}
+function download(name, text, mime) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], {type: mime}));
+  a.download = name;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 
 /* ---------- tabs ---------- */
 function showView(name) {
-  if (!["run", "results", "config"].includes(name)) name = "run";
+  if (!VIEWS.includes(name)) name = "run";
   for (const t of document.querySelectorAll(".tab")) t.setAttribute("aria-selected", String(t.dataset.view === name));
-  for (const v of ["run", "results", "config"]) $("view-" + v).hidden = v !== name;
+  for (const v of VIEWS) $("view-" + v).hidden = v !== name;
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   if (name === "results" && S.report) drawTimeline();
 }
 document.querySelectorAll(".tab").forEach((t) => t.onclick = () => showView(t.dataset.view));
-document.addEventListener("click", (e) => { const g = e.target.closest("[data-goto]"); if (g) showView(g.dataset.goto); });
+document.addEventListener("click", (e) => {
+  const on = (attr) => e.target.closest(`[${attr}]`);
+  let el;
+  if ((el = on("data-goto"))) showView(el.dataset.goto);
+  else if ((el = on("data-copy"))) copyText(el.previousElementSibling.textContent, el);
+  else if ((el = on("data-jumpto"))) $(el.dataset.jumpto)?.scrollIntoView({behavior: "smooth"});
+  else if ((el = on("data-rule"))) { showView("rules"); selectRule(el.dataset.rule, true); }
+  else if ((el = on("data-inc"))) openIncident(el.dataset.inc);
+  else if ((el = on("data-cfgrule"))) {
+    showView("config"); $("cfgQ").value = ""; renderConfig();
+    $("sec-rules_" + el.dataset.cfgrule)?.scrollIntoView({behavior: "smooth"});
+  }
+});
 window.addEventListener("hashchange", () => showView(location.hash.slice(1)));
 
 /* ---------- figure ---------- */
@@ -462,7 +611,7 @@ let S;
 function freshState() {
   return {agents: Object.fromEntries(Object.keys(NAMES).map((n) => [n, {state: "idle", detail: "", recv: 0, sent: 0}])),
     verdicts: {PASS: 0, CORRECTED: 0, FAIL: 0}, msgs: [], t0: null, rounds: {profile: [0, 0], detect: [0, 0]},
-    meta: null, report: null, dirty: true, newRows: [], latest: null, selected: null, finished: false};
+    meta: null, log: null, result: null, report: null, dirty: true, newRows: [], latest: null, selected: null, finished: false};
 }
 
 function resetView() {
@@ -473,7 +622,15 @@ function resetView() {
   $("detail").innerHTML = '<span class="empty">Select a row of Table 1.</span>';
   $("now").innerHTML = '<span class="muted">Waiting for the first message…</span>';
   $("resEmpty").hidden = false; $("resBody").hidden = true; $("resCount").hidden = true;
+  $("runWarns").innerHTML = "";
   renderAgents();
+}
+// the next log of a run: the agents start again, the messages of the logs before stay in Table 1
+function nextLog() {
+  const fresh = freshState();
+  S.agents = fresh.agents; S.verdicts = fresh.verdicts; S.rounds = fresh.rounds;
+  for (const e of Object.values(edgeEls)) { e.count = 0; setHot(e, false); }
+  S.dirty = true;
 }
 
 function setHot(e, on) {
@@ -542,9 +699,10 @@ function apply(ev) {
       S.dirty = true;
       break;
     }
+    case "log_start": S.log = ev; if (ev.index) nextLog(); break;
     case "run_meta": S.meta = ev; showMeta(); break;
     case "message": onMessage(ev.message); break;
-    case "report": S.report = ev.report; break;
+    case "result": S.result = ev; S.report = ev.report; break;
     case "error": setStatus(ev.error, true); break;
   }
 }
@@ -650,7 +808,7 @@ function selectMsg(m, scroll = true) {
 
 function frame() {
   if (S.dirty) { renderAgents(); renderRows(); S.dirty = false; }
-  if (S.report && !S.reportShown) { S.reportShown = true; showReport(S.report); }
+  if (S.result && !S.reportShown) { S.reportShown = true; showReport(S.result); }
 }
 
 /* ---------- playback ---------- */
@@ -672,7 +830,7 @@ function drain() {
 function stepOne() {
   while (qi < queue.length) { const ev = queue[qi++]; apply(ev); if (ev.type === "message") break; }
   // apply the state changes that follow the message too, so the boxes show its effect
-  while (qi < queue.length && queue[qi].type !== "message" && queue[qi].type !== "report") apply(queue[qi++]);
+  while (qi < queue.length && queue[qi].type !== "message" && queue[qi].type !== "result") apply(queue[qi++]);
   compact();
   requestAnimationFrame(frame);
   updateButtons();
@@ -690,7 +848,7 @@ function updateButtons() {
   const step = pace() === "step";
   $("next").hidden = !step;
   $("next").disabled = !pending();
-  $("run").disabled = running || !$("file").files.length;
+  $("run").disabled = running || !hasInput();
   $("stop").disabled = !running && !pending();
   if (S.finished && !pending() && !running) {
     const r = S.report;
@@ -706,8 +864,8 @@ function setStatus(text, err = false, link = false) {
 }
 
 function showMeta() {
-  const m = S.meta;
-  setStatus(`Analysing ${m.filename}: ${LOG_TYPES[m.log_type] || m.log_type}, ${plural(m.lines, "line")}, ${plural(m.chunks, "block")} of ${fmt(m.chunk_size)} lines.`);
+  const m = S.meta, of = S.log && S.log.of > 1 ? `Log ${S.log.index + 1} of ${S.log.of}. ` : "";
+  setStatus(`${of}Analysing ${m.filename}: ${LOG_TYPES[m.log_type] || m.log_type}, ${plural(m.lines, "line")}, ${plural(m.chunks, "block")} of ${fmt(m.chunk_size)} lines.`);
 }
 
 function uploadFile(file) {
@@ -732,20 +890,37 @@ function uploadFile(file) {
 }
 let stopUpload = null;
 
+const uploaded = new Map();  // File -> upload id
+const hasInput = () => !!($("sample").value || $("file").files.length);
+function showInput() {
+  const files = [...$("file").files], sample = META.samples.find((x) => x.id === $("sample").value);
+  $("fileName").innerHTML = sample ? `<span class="mono">${esc(sample.filename)}</span>, a sample ${esc(sample.about)}.`
+    : files.length ? files.map((f) => `<span class="mono">${esc(f.name)}</span> (${mb(f.size)})`).join(", ")
+      + (files.length > 1 ? ": the logs of one server, analysed together." : "")
+    : '<span class="muted">No file chosen.</span>';
+  updateButtons();
+}
+
 async function run() {
-  const file = $("file").files[0];
-  if (!file) return;
+  const files = [...$("file").files], sample = $("sample").value;
+  if (!sample && !files.length) return;
   clearTimeout(timer); timer = 0; queue = []; qi = 0;
   resetView();
+  if (files.length > META.max_logs) { setStatus(`Choose at most ${META.max_logs} logs.`, true); return; }
   running = true; updateButtons();
+  const inputs = sample ? [sample] : [];
   try {
-    if (!upload || upload.file !== file) upload = {file, ...(await uploadFile(file))};
+    if (!sample) for (const f of files) {
+      if (!uploaded.has(f)) uploaded.set(f, (await uploadFile(f)).upload_id);
+      inputs.push(uploaded.get(f));
+    }
   } catch (e) { running = false; setStatus(e.message, true); updateButtons(); return; }
   stopUpload = null;
-  setStatus(`Starting the agents on ${file.name}…`);
+  setStatus("Starting the agents…");
+  const req = {inputs, inject: $("inject").checked, from: $("tFrom").value, to: $("tTo").value, min_level: $("minLevel").value};
   ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/run");
-  ws.onopen = () => ws.send(JSON.stringify({upload_id: upload.upload_id, inject: $("inject").checked}));
-  ws.onmessage = (e) => { const ev = JSON.parse(e.data); if (ev.type === "report") S.finished = true; if (ev.type === "error") upload = null; enqueue(ev); };
+  ws.onopen = () => ws.send(JSON.stringify(req));
+  ws.onmessage = (e) => { const ev = JSON.parse(e.data); if (ev.type === "result") S.finished = true; if (ev.type === "error") uploaded.clear(); enqueue(ev); };
   ws.onclose = () => { running = false; ws = null; updateButtons(); };
 }
 
@@ -765,30 +940,33 @@ let openInc = new Set();
 // incidents first, then the other activity: related findings that do not meet the incident criteria
 const groupsOf = (rep) => [...rep.incidents.map((i) => ({...i, incident: true})), ...rep.other_activity.map((i) => ({...i, incident: false}))];
 
-function showReport(rep) {
-  const s = rep.summary, r = rep.run, det = s.incidents;
+function warnsHTML(list) { return list.map((w) => `<div class="warnbox">Warning: ${esc(w)}</div>`).join(""); }
+function showReport(res) {
+  const rep = res.report, s = rep.summary, r = rep.run, det = s.incidents, logs = r.logs || [r];
   $("resEmpty").hidden = true; $("resBody").hidden = false;
   const c = $("resCount"); c.hidden = false; c.textContent = det; c.classList.toggle("plain", !det);
   const span = ms(r.start_ts) != null && ms(r.end_ts) != null ? (ms(r.end_ts) - ms(r.start_ts)) / 1000 : null;
-  $("sumText").innerHTML = `<b>${esc(r.filename)}</b> (${esc(LOG_TYPES[r.log_type] || r.log_type)}, ${plural(r.lines, "line")}`
-    + (r.start_ts ? `, ${esc(when(r.start_ts))} to ${esc(when(r.end_ts))}` : "") + `), analysed in ${r.elapsed_s} s.`;
+  const log = (l) => `<b>${esc(l.filename)}</b> (${esc(LOG_TYPES[l.log_type] || l.log_type)}, ${plural(l.lines, "line")})`;
+  const filters = [(r.from || r.to) && `only the events${r.from ? ` from ${esc(when(r.from))}` : ""}${r.to ? ` to ${esc(when(r.to))}` : ""} were analysed`,
+    r.min_level && `only the findings of severity ${r.min_level} or higher are reported`].filter(Boolean).join("; ");
+  $("sumText").innerHTML = (logs.length > 1 ? `${logs.length} logs of one server, analysed together: ${logs.map(log).join(", ")}` : log(r))
+    + (r.start_ts ? `; ${esc(when(r.start_ts))} to ${esc(when(r.end_ts))}` : "") + `; analysed in ${r.elapsed_s} s.`
+    + (filters ? ` Filters: ${filters}.` : "");
+  $("resWarns").innerHTML = $("runWarns").innerHTML = warnsHTML(res.warnings || []);
   const top = groupsOf(rep).reduce((m, i) => sevRank(i.severity) > sevRank(m) ? i.severity : m, "");
   const cell = (v, l, alert) => `<div${alert ? ' class="alert"' : ""}><div class="v">${v}</div><div class="l">${l}</div></div>`;
   $("numbers").innerHTML = cell(fmt(s.events), "events") + cell(span != null ? dur(span) : "–", "time span")
     + cell(fmt(s.findings_total), `findings: ${fmt(s.verified)} passed, ${fmt(s.corrected)} corrected, ${fmt(s.rejected)} rejected`)
     + cell(fmt(det), "incidents", det > 0) + cell(fmt(s.other_activity), "other activity")
     + cell(top ? `<span class="sev ${top}">${top}</span>` : "–", "highest severity");
-  $("dl").onclick = () => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(rep, null, 2)], {type: "application/json"}));
-    a.download = r.filename.replace(/\.[^.]*$/, "") + ".mazlog.json";
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
   drawCharts(rep);
   openInc = new Set();
   $("incAll").checked = !det; $("incSev").value = ""; $("incQ").value = "";
   renderIncidents();
+  renderAttack(rep);
   renderAudit();
+  $("fmtAll").checked = false;
+  renderOutputs();
   if (!$("view-results").hidden) drawTimeline();
 }
 
@@ -869,19 +1047,25 @@ function incDetail(i) {
   const facts = `<div class="facts"><span><i>window</i> ${esc(when(i.start_ts))} to ${esc(when(i.end_ts))}</span>`
     + `<span><i>IPs</i> <span class="mono">${esc(i.entities.ips.join(", ") || "—")}</span></span>`
     + `<span><i>accounts</i> <span class="mono">${esc(i.entities.users.join(", ") || "—")}</span></span>`
+    + (i.logs ? `<span><i>logs</i> <span class="mono">${esc(i.logs.join(", "))}</span></span>` : "")
     + `<span><i>confidence</i> ${i.confidence}%</span></div><div class="facts"><i>ATT&amp;CK</i> ${mitre}</div>`;
-  const fs = [...i.findings].sort((a, b) => sevRank(b.severity) - sevRank(a.severity) || b.confidence - a.confidence).map((f) => {
-    const ev = f.evidence || [], st = f.audit?.status;
-    return `<li><span class="rule">${esc(f.rule)}</span> · ${esc(f.tier.toLowerCase())}, <span class="sev ${f.severity}">${f.severity}</span>, ${f.confidence}%`
+  const oneDay = (i.start_ts || "").slice(0, 10) === (i.end_ts || "").slice(0, 10);
+  // in the order they happened, as in the terminal report
+  const fs = [...i.findings].sort((a, b) => (ms(a.first_ts) ?? 0) - (ms(b.first_ts) ?? 0)).map((f) => {
+    const ev = f.evidence || [], st = f.audit?.status, stage = (f.tactics || [])[0] || f.category;
+    const t = f.first_ts ? f.first_ts.slice(oneDay ? 11 : 5, 19).replace("T", " ") : "–";
+    return `<li><span class="t" title="${esc(when(f.first_ts))}">${esc(t)}${f.log ? ` · ${esc(f.log)}` : ""}</span> · ${esc(stage)}<br>`
+      + `<span class="rule">${esc(f.rule)}</span> · ${esc(f.tier.toLowerCase())}, <span class="sev ${f.severity}">${f.severity}</span>, ${f.confidence}%`
       + (st === "FAIL" ? ' · <span class="fail">rejected</span>' : st === "CORRECTED" ? ' · <span class="corrected">corrected</span>' : "")
       + `<br>${esc(f.description)}`
-      + (ev.length ? `<details><summary>${plural(ev.length, "evidence line")}</summary><div class="ev"><pre>${ev.map((e) => `<span class="ln">${e.line}</span>${esc(e.text)}`).join("\n")}</pre></div></details>` : "")
+      + (ev.length ? `<details><summary>${plural(ev.length, "evidence line")}${f.log ? ` of ${esc(f.log)}` : ""}</summary><div class="ev"><pre>${ev.map((e) => `<span class="ln">${e.line}</span>${esc(e.text)}`).join("\n")}</pre></div></details>` : "")
       + `</li>`;
   }).join("");
   return `<div class="inc">${facts}<ol>${fs}</ol></div>`;
 }
 function openIncident(id) {
   const i = groupsOf(S.report).find((x) => x.id === id); if (!i) return;
+  showView("results");
   $("incSev").value = ""; $("incQ").value = "";
   if (!i.incident && !$("incAll").checked) { $("incAll").checked = true; drawTimeline(); }
   openInc.add(id); renderIncidents();
@@ -891,6 +1075,70 @@ const toggleInc = (tr) => { const id = tr.dataset.id; openInc.has(id) ? openInc.
 $("incBody").addEventListener("click", (e) => { if (e.target.closest(".incdetail")) return; const tr = e.target.closest("tr[data-id]"); if (tr) toggleInc(tr); });
 $("incBody").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("tr[data-id]")) toggleInc(e.target); });
 $("incAll").onchange = () => { renderIncidents(); drawTimeline(); }; $("incSev").onchange = renderIncidents; $("incQ").oninput = renderIncidents;
+
+/* ---------- ATT&CK ---------- */
+const techniqueURL = (id) => `https://attack.mitre.org/techniques/${id.replace(".", "/")}/`;
+const ruleLinks = (ids) => ids.map((id) => `<button class="link mono" data-rule="${esc(id)}">${esc(id)}</button>`).join(", ");
+function renderAttack(rep) {
+  const names = new Map(), techniques = new Map(), tactics = new Map();
+  for (const grp of groupsOf(rep)) {
+    for (const t of grp.mitre) names.set(t.id, t.name);
+    for (const f of grp.findings) {
+      for (const a of f.tactics || []) tactics.set(a, (tactics.get(a) || 0) + 1);
+      for (const id of f.mitre || []) {
+        const t = techniques.get(id) || {id, sev: "", n: 0, rules: new Set(), groups: new Set()};
+        if (sevRank(f.severity) > sevRank(t.sev)) t.sev = f.severity;
+        t.n++; t.rules.add(f.rule); t.groups.add(grp.id);
+        techniques.set(id, t);
+      }
+    }
+  }
+  $("chTactic").innerHTML = barsHTML(TACTIC_ORDER.filter((a) => tactics.has(a)).map((a) => [a, tactics.get(a)]));
+  const rows = [...techniques.values()].sort((a, b) => sevRank(b.sev) - sevRank(a.sev) || a.id.localeCompare(b.id));
+  $("attackBody").innerHTML = rows.length ? rows.map((t) =>
+    `<tr><td class="mono"><a href="${techniqueURL(t.id)}" target="_blank" rel="noopener">${esc(t.id)}</a></td><td>${esc(names.get(t.id) || "")}</td>`
+    + `<td><span class="sev ${t.sev}">${t.sev}</span></td><td class="num">${t.n}</td><td>${ruleLinks([...t.rules].sort())}</td>`
+    + `<td>${[...t.groups].map((id) => `<button class="link mono" data-inc="${esc(id)}">${esc(id)}</button>`).join(", ")}</td></tr>`).join("")
+    : '<tr><td colspan="6" class="empty">No finding names an ATT&amp;CK technique.</td></tr>';
+}
+
+/* ---------- output formats ---------- */
+const FORMATS = {
+  text: {label: "Terminal report", option: "", file: "report.txt", mime: "text/plain",
+    help: "What <code>mazlog analyze</code> prints: the incidents, each with its findings in the order they happened. In a nightly job, <code>--fail-on HIGH</code> makes the exit code 1 when there is an incident of that severity or higher, and <code>-q</code> prints nothing."},
+  json: {label: "JSON report", option: "--json -o report.json", file: "report.json", mime: "application/json",
+    help: "The full report: every incident and group of other activity, each finding with its rule, ATT&amp;CK techniques and evidence lines, and the Verifier's audit of every finding. For archiving and for scripts, for example <code>jq '.incidents[] | {id, severity, rules}' report.json</code>."},
+  ecs: {label: "ECS alerts", option: "--ecs -o findings.ndjson", file: "findings.ndjson", mime: "application/x-ndjson",
+    help: "One Elastic Common Schema alert per line and per finding, for Elastic or OpenSearch. To index the file with the bulk API: <code>jq -c '{index: {}}, .' findings.ndjson | curl -s -H 'Content-Type: application/x-ndjson' -XPOST 'localhost:9200/mazlog-findings/_bulk' --data-binary @-</code>"},
+  navigator: {label: "ATT&CK Navigator layer", option: "--navigator -o layer.json", file: "layer.json", mime: "application/json",
+    help: "A layer for the <a href=\"https://mitre-attack.github.io/attack-navigator/\" target=\"_blank\" rel=\"noopener\">MITRE ATT&amp;CK Navigator</a>: each technique found, scored by the highest severity of its findings, with the rules in its comment. In the Navigator choose <i>Open Existing Layer</i>, then <i>Upload from local</i>, and select the file."},
+};
+const PREVIEW_LINES = 400;
+let fmtSel = "text";
+function fmtContent() {
+  const f = S.result.formats;
+  if (fmtSel === "text") return $("fmtAll").checked ? f.text_all : f.text;
+  if (fmtSel === "json") return JSON.stringify(S.result.report, null, 2) + "\n";
+  if (fmtSel === "ecs") return f.ecs.map((doc) => JSON.stringify(doc) + "\n").join("");
+  return JSON.stringify(f.navigator, null, 2) + "\n";
+}
+function renderOutputs() {
+  if (!S.result) return;
+  const f = FORMATS[fmtSel], text = fmtContent(), lines = text.split("\n");
+  $("fmtTabs").innerHTML = Object.entries(FORMATS).map(([k, v]) => `<button data-fmt="${k}" aria-pressed="${k === fmtSel}">${esc(v.label)}</button>`).join("");
+  $("fmtHelp").innerHTML = f.help;
+  const option = fmtSel === "text" ? ($("fmtAll").checked ? "--all" : "") : f.option;
+  $("fmtCmd").innerHTML = cmdHTML(S.result.command + (option ? " " + option : ""));
+  $("fmtAllWrap").style.display = fmtSel === "text" ? "inline-flex" : "none";
+  $("fmtCaption").innerHTML = `<b>${esc(f.label)}.</b> ${fmtSel === "text" ? "As printed on the terminal, without the colours." : `The content of <span class="mono">${f.file}</span>.`}`;
+  $("fmtOut").textContent = text.trim() ? lines.slice(0, PREVIEW_LINES).join("\n") : "(empty: there is no finding)";
+  $("fmtNote").textContent = `${plural(Math.max(0, lines.length - 1), "line")}, ${mb(new Blob([text]).size)}.`
+    + (lines.length > PREVIEW_LINES ? ` The first ${PREVIEW_LINES} lines are shown; the download has all of them.` : "");
+}
+$("fmtTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-fmt]"); if (b) { fmtSel = b.dataset.fmt; renderOutputs(); } });
+$("fmtAll").onchange = renderOutputs;
+$("fmtDl").onclick = () => download(FORMATS[fmtSel].file, fmtContent(), FORMATS[fmtSel].mime);
+$("fmtCopy").onclick = (e) => copyText(fmtContent(), e.target);
 
 const AUDIT_ROWS = 500;
 function cls(s) { return !s ? "muted" : s === "PASS" ? "pass" : s === "CORRECTED" ? "corrected" : "fail"; }
@@ -917,6 +1165,135 @@ function renderAudit() {
 $("auditChanged").onchange = () => S.report && renderAudit();
 let resizeTimer = 0;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => !$("view-results").hidden && drawTimeline(), 150); });
+
+/* ============ EXPLAIN ============ */
+const EXPLAIN_EXAMPLES = {
+  "syslog: a failed SSH login": "Nov 17 02:10:05 web01 sshd[4242]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2",
+  "syslog: a sudo command": "Nov 17 02:10:22 web01 sudo:   deploy : TTY=pts/1 ; PWD=/home/deploy ; USER=root ; COMMAND=/bin/cat /etc/shadow",
+  "web: an SQL injection that was answered": '192.0.2.77 - - [17/Nov/2026:14:25:46 +0000] "GET /products?id=-1%20UNION%20SELECT%20username,password%20FROM%20users--%20- HTTP/1.1" 200 3418 "-" "curl/8.4.0"',
+  "web: a request for /.env": '192.0.2.77 - - [17/Nov/2026:14:05:00 +0000] "GET /.env HTTP/1.1" 200 1840 "-" "curl/8.4.0"',
+  "application: an error": "2026-11-17 10:00:01,123 ERROR [main] PaymentService - java.lang.NullPointerException: card is null",
+  "JSON lines: an error": '{"timestamp": "2026-11-17T10:00:01Z", "level": "ERROR", "message": "payment failed: connection refused"}',
+};
+function explainHTML(text) {
+  return text.trim().split("\n\n").map((block) => {
+    const lines = block.split("\n");
+    let fields = "", rules = "", notes = "";
+    for (const l of lines.slice(1)) {
+      const m = /^ +([^:]+): ?(.*)$/.exec(l);
+      if (!m) continue;
+      const [, key, value] = m;
+      if (l.startsWith("    ")) {
+        const more = /^needs more events: (.*)$/.exec(value), hit = /^match, (.*)$/.exec(value);
+        if (key === "no match" || key === "disabled") rules += `<li class="muted">${key}: ${ruleLinks(value.split(", "))}</li>`;
+        else rules += `<li>${ruleLinks([key])} · ` + (hit ? `<span class="match">match</span>, ${esc(hit[1])}` : more ? `<span class="more">needs more events</span>: ${esc(more[1])}` : esc(value)) + `</li>`;
+      } else if (key === "rules" && !value) continue;
+      else if (key.startsWith("not ") || key === "rules") notes += `<p style="margin:0 0 4px"><i>${esc(key)}</i>: ${esc(value)}</p>`;
+      else fields += `<dt>${esc(key)}</dt><dd>${esc(value)}</dd>`;
+    }
+    return `<div class="ex"><div class="raw">${esc(lines[0].replace(/^line \d+: /, ""))}</div><dl>${fields}</dl>${notes}${rules ? `<ul>${rules}</ul>` : ""}</div>`;
+  }).join("");
+}
+async function runExplain() {
+  const text = $("exIn").value, st = $("exStatus");
+  st.classList.remove("error"); st.textContent = "";
+  try {
+    const r = await fetch("/api/explain", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text})});
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.detail || "Could not explain the lines.");
+    $("exOut").innerHTML = cmdHTML(body.command) + explainHTML(body.text);
+  } catch (e) { st.classList.add("error"); st.textContent = e instanceof TypeError ? "Could not reach the demo server." : e.message; }
+}
+for (const name of Object.keys(EXPLAIN_EXAMPLES)) $("exSample").insertAdjacentHTML("beforeend", `<option>${esc(name)}</option>`);
+$("exSample").onchange = (e) => { if (e.target.value) { $("exIn").value = EXPLAIN_EXAMPLES[e.target.value]; runExplain(); } };
+$("exRun").onclick = runExplain;
+$("exIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) runExplain(); });
+
+/* ============ RULES ============ */
+const LEVELS = ["informational", "low", "medium", "high", "critical"];
+let ruleSel = null, ruleFiles = {}, ruleTests = {}, testingAll = false;
+const ruleEnabled = (id) => getPath(CFG.applied, `rules.${id}.enabled`) !== false;
+function fixturesCell(r) {
+  if (!r.cases.length) return '<span class="muted">none</span>';
+  const t = ruleTests[r.id];
+  if (!t) return `<span class="muted">${plural(r.cases.length, "case")}</span>`;
+  if (t === "running") return '<span class="muted">running…</span>';
+  const ok = t.filter((c) => c.passed).length;
+  return ok === t.length ? `<span class="pass">${ok} of ${t.length} passed</span>` : `<span class="fail">${t.length - ok} of ${t.length} failed</span>`;
+}
+function renderRules() {
+  const q = $("ruleQ").value.trim().toLowerCase(), src = $("ruleSrc").value, min = LEVELS.indexOf($("ruleMin").value);
+  const rows = META.rules.filter((r) => (!src || r.logsource === src) && LEVELS.indexOf(r.level) >= min
+    && (!q || [r.id, r.title, r.level, r.logsource, ...r.tactics, ...r.techniques].join(" ").toLowerCase().includes(q)));
+  $("rulesBody").innerHTML = rows.length ? rows.map((r) =>
+    `<tr class="click${r.id === ruleSel ? " sel" : ""}" tabindex="0" data-rid="${esc(r.id)}"><td class="mono">${esc(r.id)}</td><td>${esc(r.title)}</td>`
+    + `<td><span class="sev ${r.level.toUpperCase()}">${esc(r.level)}</span></td><td>${ruleEnabled(r.id) ? "yes" : '<span class="muted">no</span>'}</td>`
+    + `<td>${esc(r.logsource)}</td><td>${esc([...r.tactics, ...r.techniques].join(", ")) || '<span class="muted">—</span>'}</td><td>${fixturesCell(r)}</td></tr>`).join("")
+    : '<tr><td colspan="7" class="empty">No rule matches.</td></tr>';
+  const tested = Object.values(ruleTests).filter(Array.isArray), cases = tested.flat();
+  $("rulesNote").textContent = `${fmt(rows.length)} of ${plural(META.rules.length, "rule")}.`
+    + (cases.length ? ` Fixtures run: ${plural(cases.length, "case")} for ${plural(tested.length, "rule")}, ${cases.filter((c) => c.passed).length} passed, ${cases.filter((c) => !c.passed).length} failed.` : "");
+}
+function renderRuleDetail() {
+  const r = META.rules.find((x) => x.id === ruleSel), box = $("ruleDetail");
+  if (!r) { box.innerHTML = '<p class="empty">Select a row of Table 1.</p>'; return; }
+  const file = ruleFiles[r.id], tests = ruleTests[r.id];
+  const list = (items, f = esc) => `<ul>${items.map((x) => `<li>${f(x)}</li>`).join("")}</ul>`;
+  const link = (x) => /^https?:\/\//.test(x) ? `<a href="${esc(x)}" target="_blank" rel="noopener">${esc(x)}</a>` : esc(x);
+  const settings = META.schema.filter((f) => f.path.startsWith(`rules.${r.id}.`)).map((f) => {
+    const v = getPath(CFG.applied, f.path);
+    return `${f.path} = ${JSON.stringify(v)}${same(v, f.default) ? "" : `   (default ${JSON.stringify(f.default)})`}`;
+  });
+  const caseRow = (name) => {
+    const c = Array.isArray(tests) && tests.find((x) => x.name === name);
+    return `<span class="mono">${esc(name)}</span>` + (!c ? "" : c.passed ? ' · <span class="pass">pass</span>'
+      : ` · <span class="fail">FAIL</span>` + (c.error ? ` ${esc(c.error)}` : `<div class="ev"><pre>expected: ${esc(JSON.stringify(c.expected))}\ngot:      ${esc(JSON.stringify(c.got))}</pre></div>`));
+  };
+  box.innerHTML = `<h3><span>${esc(r.title)}</span><span class="mono">${esc(r.id)}</span><span class="sev ${r.level.toUpperCase()}">${esc(r.level)}</span></h3>`
+    + `<p>${esc(r.description)}</p>`
+    + `<div class="facts"><span><i>log source</i> ${esc(r.logsource)}</span><span><i>status</i> ${esc(r.status)}</span><span><i>detector</i> <span class="mono">${esc(r.detector)}</span></span>`
+    + `<span><i>ATT&amp;CK</i> ${esc([...r.tactics, ...r.techniques].join(", ") || "—")}</span><span><i>enabled</i> ${ruleEnabled(r.id) ? "yes" : "no"}</span></div>`
+    + (r.falsepositives.length ? `<p class="caption"><b>False positives.</b></p>${list(r.falsepositives)}` : "")
+    + (r.references.length ? `<p class="caption"><b>References.</b></p>${list(r.references, link)}` : "")
+    + `<p class="caption"><b>Rule file.</b> ${file ? `<span class="mono">${esc(file.path)}</span>` : ""}</p>${cmdHTML("mazlog rules show " + r.id)}`
+    + `<div class="tablewrap"><pre class="out">${file ? esc(file.text) : "Loading…"}</pre></div>`
+    + `<p class="caption"><b>Settings in effect.</b> They override the defaults of the rule file; <button class="link" data-cfgrule="${esc(r.id)}">change them in Configuration</button>.</p>`
+    + `<div class="tablewrap"><pre class="out">${esc(settings.join("\n"))}</pre></div>`
+    + `<p class="caption"><b>Fixtures.</b> Each case is a log with the findings the rule must produce on it, analysed with the default settings.</p>`
+    + (r.cases.length ? cmdHTML("mazlog rules test " + r.id) + list(r.cases, caseRow)
+        + `<p><button id="ruleRun" ${tests === "running" ? "disabled" : ""}>${tests === "running" ? "Running…" : "Run the fixtures"}</button></p>`
+      : '<p class="empty">This rule has no fixtures.</p>');
+}
+async function selectRule(id, scroll = false) {
+  if (!META.rules.some((r) => r.id === id)) return;
+  ruleSel = id;
+  if (scroll) { $("ruleQ").value = ""; $("ruleSrc").value = ""; $("ruleMin").value = ""; }
+  renderRules(); renderRuleDetail();
+  if (scroll) $("ruleDetail").scrollIntoView({behavior: "smooth", block: "start"});
+  if (!ruleFiles[id]) {
+    try { const r = await fetch("/api/rules/" + encodeURIComponent(id)); if (r.ok) ruleFiles[id] = await r.json(); } catch {}
+    if (ruleSel === id) renderRuleDetail();
+  }
+}
+async function testRule(id) {
+  ruleTests[id] = "running"; renderRules(); if (ruleSel === id) renderRuleDetail();
+  try {
+    const r = await fetch(`/api/rules/${encodeURIComponent(id)}/test`, {method: "POST"});
+    ruleTests[id] = r.ok ? (await r.json()).cases : undefined;
+  } catch { ruleTests[id] = undefined; }
+  renderRules(); if (ruleSel === id) renderRuleDetail();
+}
+async function testAllRules() {
+  if (testingAll) return;
+  testingAll = true; $("ruleTestAll").disabled = true;
+  for (const r of META.rules) if (r.cases.length) await testRule(r.id);
+  testingAll = false; $("ruleTestAll").disabled = false;
+}
+$("rulesBody").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-rid]"); if (tr) selectRule(tr.dataset.rid); });
+$("rulesBody").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("tr[data-rid]")) selectRule(e.target.dataset.rid); });
+$("ruleDetail").addEventListener("click", (e) => { if (e.target.id === "ruleRun") testRule(ruleSel); });
+$("ruleQ").oninput = renderRules; $("ruleSrc").onchange = renderRules; $("ruleMin").onchange = renderRules;
+$("ruleTestAll").onclick = testAllRules;
 
 /* ============ CONFIGURATION ============ */
 let CFG = {applied: null, draft: null, file: "", unsaved: false}, cfgError = "", cfgNotice = "", valTimer = 0;
@@ -1036,6 +1413,7 @@ async function putConfig(save) {
 function loadConfig(v) {
   CFG = {applied: v.config, draft: structuredClone(v.config), file: v.file, unsaved: v.unsaved}; cfgError = "";
   renderConfig();
+  renderRules(); renderRuleDetail();
 }
 $("cfgSecs").addEventListener("change", onCfgInput);
 $("cfgSecs").addEventListener("input", (e) => { if (e.target.type !== "checkbox") onCfgInput(e); });
@@ -1052,11 +1430,8 @@ $("cfgApply").onclick = () => putConfig(false);
 $("cfgSave").onclick = () => putConfig(true);
 
 /* ---------- wiring ---------- */
-$("file").addEventListener("change", () => {
-  const f = $("file").files[0];
-  $("fileName").textContent = f ? `${f.name} (${mb(f.size)})` : "no file chosen";
-  updateButtons();
-});
+$("file").addEventListener("change", () => { if ($("file").files.length) $("sample").value = ""; showInput(); });
+$("sample").onchange = () => { if ($("sample").value) $("file").value = ""; showInput(); };
 document.querySelector(".filebtn").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
 $("run").onclick = run;
 $("stop").onclick = stop;
@@ -1071,7 +1446,11 @@ S = freshState();
 showView(location.hash.slice(1));
 updateButtons();
 Promise.all([fetch("/api/meta").then((r) => r.json()), fetch("/api/config").then((r) => r.json())])
-  .then(([meta, cfg]) => { META = meta; buildFigure(meta.agent_info); resetView(); loadConfig(cfg); })
+  .then(([meta, cfg]) => {
+    META = meta; buildFigure(meta.agent_info); resetView(); loadConfig(cfg);
+    for (const x of meta.samples) $("sample").insertAdjacentHTML("beforeend", `<option value="${esc(x.id)}">${esc(x.filename)}</option>`);
+    $("sampleWrap").hidden = !meta.samples.length;
+  })
   .catch(() => { buildFigure({}); resetView(); setStatus("Could not reach the demo server.", true); });
 </script>
 </body>
